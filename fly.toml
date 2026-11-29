@@ -9,7 +9,7 @@ primary_region = "sjc"
 
 [build]
   dockerfile = "Dockerfile"
-  # VITE_MAPBOX_TOKEN is passed as --build-arg by deploy.yml and `just deploy`
+  # VITE_MAPTILER_KEY is passed as --build-arg by deploy.yml and `just deploy`
 
 [env]
   # where the web machine keeps the newest archived runs and the DEM (~1.2 GB) for /fx/point: its own disk, wiped

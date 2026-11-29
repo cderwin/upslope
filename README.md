@@ -3,7 +3,7 @@
 Georegistered mountain weather forecasts. upslope downloads the University of
 Washington WRF forecast plots as they're published, warps them onto a real map projection
 using hand-placed control points, and serves them as an animated overlay on a
-Mapbox map.
+MapLibre map.
 
 The core of the project is the **Python backend** in `python/`. The Vue webapp in
 `webapp/` is a thin client over it.
@@ -99,7 +99,7 @@ All settings come from the environment (see [`.env.example`](.env.example)):
 | `PUBLIC_BUCKET_NAME` | The publicly readable bucket the exporter writes forecasts to (required) |
 | `PUBLIC_DATA_URL` | Where browsers load forecast files from: the public bucket's `forecasts/` (required) |
 | `ADMIN_TOKEN` | Bearer token for `/admin` and the annotation page; unset disables them |
-| `VITE_MAPBOX_TOKEN` | Public Mapbox token, baked into the webapp at build time |
+| `VITE_MAPTILER_KEY` | MapTiler API key for the map's basemap and terrain, baked into the webapp at build time |
 | `UPSLOPE_WEBAPP_DIST` | Where the server finds the built webapp (set in the Docker image) |
 
 ## Testing
@@ -135,7 +135,7 @@ Deploys run one at a time and are never cancelled midway. They need two
 repository secrets (Settings → Secrets and variables → Actions):
 
 - `FLY_API_TOKEN`: a deploy token scoped to the app, from `fly tokens create deploy -a upslope`
-- `VITE_MAPBOX_TOKEN`: the public Mapbox token, baked into the webapp at build time
+- `VITE_MAPTILER_KEY`: the MapTiler API key for the basemap and terrain, baked into the webapp at build time
 
 To deploy by hand from your machine (for example if Actions is down), run
-`just deploy`, which uses `VITE_MAPBOX_TOKEN` from `.env.local`.
+`just deploy`, which uses `VITE_MAPTILER_KEY` from `.env.local`.

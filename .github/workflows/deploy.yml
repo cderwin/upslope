@@ -1,5 +1,5 @@
 # Deploys to Fly.io on every push to main (i.e. merged PRs), after CI passes.
-# Same as `just deploy`. Needs the FLY_API_TOKEN and VITE_MAPBOX_TOKEN repo secrets.
+# Same as `just deploy`. Needs the FLY_API_TOKEN and VITE_MAPTILER_KEY repo secrets.
 name: Deploy
 
 on:
@@ -30,13 +30,13 @@ jobs:
       - name: Check secrets
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          VITE_MAPBOX_TOKEN: ${{ secrets.VITE_MAPBOX_TOKEN }}
+          VITE_MAPTILER_KEY: ${{ secrets.VITE_MAPTILER_KEY }}
         run: |
           [ -n "$FLY_API_TOKEN" ] || { echo "::error::Set the FLY_API_TOKEN repo secret (fly tokens create deploy -a upslope)"; exit 1; }
-          [ -n "$VITE_MAPBOX_TOKEN" ] || echo "::warning::VITE_MAPBOX_TOKEN is not set; /map will show a missing-token warning"
+          [ -n "$VITE_MAPTILER_KEY" ] || echo "::warning::VITE_MAPTILER_KEY is not set; /map will show a missing-token warning"
       # --remote-only builds on Fly's builders; --ha=false keeps one machine per process group
       # (web and exporter): two exporters would race on manifests.
-      - run: flyctl deploy --remote-only --ha=false --build-arg VITE_MAPBOX_TOKEN="$VITE_MAPBOX_TOKEN"
+      - run: flyctl deploy --remote-only --ha=false --build-arg VITE_MAPTILER_KEY="$VITE_MAPTILER_KEY"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          VITE_MAPBOX_TOKEN: ${{ secrets.VITE_MAPBOX_TOKEN }}
+          VITE_MAPTILER_KEY: ${{ secrets.VITE_MAPTILER_KEY }}

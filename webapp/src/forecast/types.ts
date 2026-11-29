@@ -125,7 +125,7 @@ export interface RunLayer {
   hours: number[]
   /** `[width, height]` in pixels; null until a frame exists. */
   dimensions: [number, number] | null
-  /** Image corners: top-left, top-right, bottom-right, bottom-left (Mapbox order). */
+  /** Image corners: top-left, top-right, bottom-right, bottom-left (MapLibre order). */
   coordinates: [LngLat, LngLat, LngLat, LngLat] | null
   frames: RunFrame[]
   legend?: Legend | null
@@ -172,7 +172,7 @@ export interface ForecastLayer {
   inProgress: boolean
   /** `[width, height]` in pixels. */
   dimensions: [number, number]
-  /** Image corners: top-left, top-right, bottom-right, bottom-left (Mapbox order). */
+  /** Image corners: top-left, top-right, bottom-right, bottom-left (MapLibre order). */
   coordinates: [LngLat, LngLat, LngLat, LngLat]
   /** Outline of the frames' data, without the nodata around them; null if the manifest predates it. */
   extent: LngLat[] | null

@@ -63,7 +63,7 @@ services:
     build: &upslope-build
       context: .
       args:
-        VITE_MAPBOX_TOKEN: ${VITE_MAPBOX_TOKEN:-}
+        VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
     image: upslope:local
     command: ["upslope", "georegistration", "upload", "/seed"]
     environment: *s3-env

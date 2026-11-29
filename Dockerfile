@@ -2,7 +2,7 @@
 #
 # The upslope server and exporter, with the built webapp baked in. One image runs either process:
 # `upslope serve` (the default) or `upslope export-loop` (see fly.toml's [processes]).
-#   docker build -t upslope --build-arg VITE_MAPBOX_TOKEN=pk.... .
+#   docker build -t upslope --build-arg VITE_MAPTILER_KEY=... .
 # The image keeps the repo layout under /app (python/, webapp/dist/) so the
 # package finds its configs and the webapp relative to its own source.
 
@@ -12,9 +12,9 @@ WORKDIR /app/webapp
 COPY webapp/package.json webapp/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY webapp/ ./
-# Public Mapbox token; Vite inlines it into the JS bundle. Without it /map shows a warning.
-ARG VITE_MAPBOX_TOKEN=""
-RUN VITE_MAPBOX_TOKEN="$VITE_MAPBOX_TOKEN" npm run build
+# MapTiler API key (public; restrict it to the site's origins); Vite inlines it into the JS bundle. Without it /map shows a warning.
+ARG VITE_MAPTILER_KEY=""
+RUN VITE_MAPTILER_KEY="$VITE_MAPTILER_KEY" npm run build
 
 
 # --- python: locked dependencies + the project (editable) in /app/python/.venv

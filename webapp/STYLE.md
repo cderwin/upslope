@@ -37,7 +37,7 @@ first.
 - `charts.ts`: `modelColor(model)` (a model's `--up-series-N`, keyed by model id,
   never by index), `modelColorVar(model)` for the DOM, `chartChrome()` /
   `useChartChrome()` (gridlines, ticks, night, now, tooltip, font), and
-  `statusColor(level)`. Libraries that can't parse OKLCH (ECharts, Mapbox) get
+  `statusColor(level)`. Libraries that can't parse OKLCH (ECharts, MapLibre) get
   colors through `token()` / `toColor()`, which convert in the browser. Charts
   re-read colors when the theme changes.
 

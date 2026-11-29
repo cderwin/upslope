@@ -46,7 +46,7 @@ const PREVIEW_REFRESH_MS = 3 * 60_000
 
 const route = useRoute()
 const router = useRouter()
-const token = import.meta.env.VITE_MAPBOX_TOKEN ?? ''
+const mapKey = import.meta.env.VITE_MAPTILER_KEY ?? ''
 
 const status = ref<ForecastStatus | null>(null)
 /** Map-ready layers of each model's run, for the models whose manifest has loaded. */
@@ -323,9 +323,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="map-view">
-    <div v-if="!token" class="container py-4">
+    <div v-if="!mapKey" class="container py-4">
       <div class="alert alert-warning">
-        Set <code>VITE_MAPBOX_TOKEN</code> in the repo-root <code>.env.local</code> and restart the dev server to use the map.
+        Set <code>VITE_MAPTILER_KEY</code> in the repo-root <code>.env.local</code> and restart the dev server to use the map.
       </div>
     </div>
     <div v-else-if="problem" class="container py-4">
@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
         <a href="#" class="alert-link" @click.prevent="showLatest">Show the latest</a>
       </div>
       <ForecastMap
-        :token="token"
+        :map-key="mapKey"
         :layer="layer"
         :url="url"
         :values-url="frame?.valuesUrl ?? null"

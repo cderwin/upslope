@@ -127,7 +127,7 @@ axis for each map type from the published annotations (pixel -> Lambert meters;
 see below), then warps
 every frame to Web Mercator (EPSG:3857) with nearest-neighbour resampling, so the
 palette survives. Pixels outside the warped frame get an unused palette index as
-nodata. Mercator is what Mapbox renders image overlays in, so a frame's four
+nodata. Mercator is what MapLibre renders image overlays in, so a frame's four
 corners place it exactly.
 
 Each map type needs at least two control points; with three or more,
