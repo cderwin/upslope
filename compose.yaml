@@ -1,9 +1,9 @@
 # Local end-to-end stack: MinIO as the S3 backend, seeded with the repo's annotation snapshot
-# (dev/georegistration), plus the upslope server, the exporter, which checks every model for new frames
-# at startup and then every 15 minutes, and the archiver, which archives model runs on the same schedule (as in
-# production, separate processes sharing the buckets).
+# (dev/georegistration), plus the upslope server and the sync, which checks every model for new runs at startup
+# and then every 15 minutes, archiving them and drawing their maps (as in production, separate processes sharing
+# the buckets).
 #   just up      # build and start, then open http://localhost:8000/map
-#   just watch   # the same, then rebuild the server and exporter whenever their source changes
+#   just watch   # the same, then rebuild the server and sync whenever their source changes
 #   just reset   # stop and wipe MinIO's data (the next `up` seeds the snapshot again)
 #
 # Local-only credentials; nothing here is used in production.
@@ -97,15 +97,17 @@ services:
         - { action: rebuild, path: ./python/uv.lock }
         - { action: rebuild, path: ./webapp, ignore: [node_modules/, dist/] }
 
-  exporter:
+  # archives runs of the models in python/config/forecast.yaml to archive/ in the private bucket, and draws their
+  # maps into forecasts/ in the public one
+  sync:
     build: *upslope-build
     image: upslope:local
-    command: ["upslope", "export-loop", "--run-immediately"]
+    command: ["upslope", "sync-loop", "--run-immediately"]
     environment: *s3-env
     # the image's healthcheck is the server's
     healthcheck:
       disable: true
-    # the exporter serves no webapp, so only Python edits rebuild it
+    # the sync serves no webapp, so only Python edits rebuild it
     develop:
       watch:
         - { action: rebuild, path: ./python/upslope }
@@ -114,24 +116,6 @@ services:
         - { action: rebuild, path: ./python/uv.lock }
     depends_on:
       georegistration-seed:
-        condition: service_completed_successfully
-
-  # archives runs of the models in python/config/archive.yaml to archive/ in the private bucket
-  archiver:
-    build: *upslope-build
-    image: upslope:local
-    command: ["upslope", "archive-loop", "--run-immediately"]
-    environment: *s3-env
-    healthcheck:
-      disable: true
-    develop:
-      watch:
-        - { action: rebuild, path: ./python/upslope }
-        - { action: rebuild, path: ./python/config }
-        - { action: rebuild, path: ./python/pyproject.toml }
-        - { action: rebuild, path: ./python/uv.lock }
-    depends_on:
-      minio-init:
         condition: service_completed_successfully
 
 volumes:

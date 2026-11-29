@@ -13,22 +13,20 @@ primary_region = "sjc"
 
 [env]
   # where the web machine keeps the newest archived runs and the DEM (~1.2 GB) for /fx/point: its own disk, wiped
-  # with the machine and downloaded again at startup. The exporter and archiver don't use it.
+  # with the machine and downloaded again at startup. The sync doesn't use it.
   ARCHIVE_CACHE_DIR = "/tmp/upslope-archive"
 
-# Three process groups, each on its own machine, so exporting and archiving never slow down requests:
+# Two process groups, each on its own machine, so syncing model runs never slows down requests:
 # - web serves the API and webapp;
-# - exporter checks for and exports new frames every 15 minutes. Exactly one may run (two would race on
-#   manifests and retention), so deploys pass --ha=false; Fly keeps a standby that starts only if it fails.
-# - archiver archives new model runs (python/config/archive.yaml) every 15 minutes to archive/ in the private
-#   bucket. Like the exporter, exactly one may run.
-# They share only storage: the exporter writes forecasts/ (including export-status.json, which /fx/status
-# reports) to the public bucket (PUBLIC_BUCKET_NAME), which browsers read directly at PUBLIC_DATA_URL.
+# - sync checks every model (python/config/forecast.yaml) for new complete runs every 15 minutes, archives them to
+#   archive/ in the private bucket and draws their maps into forecasts/ in the public one (PUBLIC_BUCKET_NAME),
+#   which browsers read directly at PUBLIC_DATA_URL. Exactly one may run (two would race on indexes, manifests
+#   and retention), so deploys pass --ha=false; Fly keeps a standby that starts only if it fails.
+# They share only storage: the sync writes forecasts/status.json, which /fx/status reports.
 [processes]
   web = "upslope serve"
-  # also checks once at startup, so a deploy that changes the layers publishes them right away
-  exporter = "upslope export-loop --run-immediately"
-  archiver = "upslope archive-loop --run-immediately"
+  # also checks once at startup, so a deploy that changes the config syncs it right away
+  sync = "upslope sync-loop --run-immediately"
 
 [http_service]
   processes = ["web"]
@@ -53,18 +51,11 @@ primary_region = "sjc"
   cpus = 1
 
 [[vm]]
-  # georegistering, decoding GRIB fields from dynamical.org and PNG conversion are memory-hungry. Several
-  # renders run at once (3 dynamical.org, plus UW WRF), and a shared CPU's quota scales with its count, so
-  # 4 keeps a busy check from being throttled
-  processes = ["exporter"]
-  memory = "2gb"
+  # Archiving a run and drawing frames run in worker processes, one per CPU (each a few hundred MB with numpy,
+  # GDAL and the Zarr libraries loaded): archiving holds a few variables of a run while decoding GRIB fields from
+  # dynamical.org, and drawing holds one layer of a run. A shared CPU's quota scales with its count, so 4 keeps a
+  # busy check from being throttled.
+  processes = ["sync"]
+  memory = "4gb"
   cpu_kind = "shared"
   cpus = 4
-
-[[vm]]
-  # archives two models at once, each holding one variable of a run (HRRR: ~30 MB as float32) while decoding
-  # full-grid GRIB fields from dynamical.org; Open-Meteo files are downloaded to disk, one at a time
-  processes = ["archiver"]
-  memory = "2gb"
-  cpu_kind = "shared"
-  cpus = 2
