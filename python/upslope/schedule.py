@@ -1,6 +1,6 @@
-"""Running a job on the clock: the shared schedule of the exporter (`export-loop`) and archiver (`archive-loop`).
+"""Running a job on the clock: the sync's schedule (`sync-loop`).
 
-Both run checks at fixed slots past midnight UTC (e.g. :00, :15, :30, :45). A check that runs past the next slot
+It runs checks at fixed slots past midnight UTC (e.g. :00, :15, :30, :45). A check that runs past the next slot
 skips to the one after, so checks never overlap, and nothing a check raises stops the loop.
 """
 

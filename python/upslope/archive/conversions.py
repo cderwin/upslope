@@ -12,7 +12,7 @@ from collections.abc import Callable
 import numpy as np
 from attrs import define
 
-from upslope.archive.config import ArchiveVariable, SourceField
+from upslope.config import SourceField, Variable
 from upslope.archive.grid import RegionGrid
 
 # Unit spellings upstreams use -> the spelling the archive uses
@@ -233,7 +233,7 @@ def align(field: UpstreamField, leads: list[int]) -> tuple[np.ndarray, list[floa
     return out, dropped
 
 
-def standardize(variable: ArchiveVariable, source: SourceField, fields: list[UpstreamField], grid: RegionGrid, leads: list[int]) -> tuple[np.ndarray, list[float]]:
+def standardize(variable: Variable, source: SourceField, fields: list[UpstreamField], grid: RegionGrid, leads: list[int]) -> tuple[np.ndarray, list[float]]:
     """A standard variable on the model's lead-time axis, in its units: `derive`, `convert_units`, then `align`.
 
     Returns:

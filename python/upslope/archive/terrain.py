@@ -13,11 +13,10 @@ import numpy as np
 from attrs import define
 from pyproj import Transformer
 
-from upslope.archive.config import ArchiveModel
+from upslope.config import Model, ValueQuantization
 from upslope.archive.conversions import MissingField, convert_units, time_invariant
 from upslope.archive.grid import RegionGrid
 from upslope.archive.sources.base import RunReader
-from upslope.models.config import ValueQuantization
 
 # The array each run stores the terrain in, and how: whole metres from below the Dead Sea to above Everest
 TERRAIN_ARRAY = "surface_height"
@@ -76,7 +75,7 @@ def sample_static(static: StaticGrid, grid: RegionGrid, tolerance: float = ALIGN
     return static.values[row, col]
 
 
-def model_terrain(model: ArchiveModel, reader: RunReader, heights: StaticHeights | None) -> tuple[np.ndarray, str]:
+def model_terrain(model: Model, reader: RunReader, heights: StaticHeights | None) -> tuple[np.ndarray, str]:
     """A model's terrain over a run's grid (blocking).
 
     Args:

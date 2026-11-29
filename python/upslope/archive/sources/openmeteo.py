@@ -25,13 +25,13 @@ import numpy as np
 from attrs import define, field
 from pyproj import Transformer
 
-from upslope.archive.config import ArchiveModel, OpenMeteoRunsConfig
+from upslope.config import Model, OpenMeteoSourceConfig, region
 from upslope.archive.conversions import MissingField, UpstreamField
 from upslope.archive.grid import RegionGrid
 from upslope.archive.sources.base import FieldCache
 from upslope.archive.terrain import StaticGrid
 from upslope.logging import get_logger, log_duration
-from upslope.models.dynamical.source import GridWindow, window_from_coords
+from upslope.archive.window import GridWindow, window_from_coords
 
 logger = get_logger(__name__)
 
@@ -50,8 +50,8 @@ def run_url(domain: str, initialized: datetime) -> str:
     return f"{BASE_URL}/{domain}/{initialized.astimezone(UTC):%Y/%m/%d/%H%M}Z"
 
 
-def _domain(model: ArchiveModel) -> str:
-    if not isinstance(model.source, OpenMeteoRunsConfig):
+def _domain(model: Model) -> str:
+    if not isinstance(model.source, OpenMeteoSourceConfig):
         raise TypeError(f"model {model.id} isn't an Open-Meteo model")
     return model.source.domain
 
@@ -176,7 +176,7 @@ class OpenMeteoRunSource:
     _lock: threading.Lock = field(factory=threading.Lock, init=False)
     _heights: dict[str, StaticGrid] = field(factory=dict, init=False)
 
-    def run_meta(self, model: ArchiveModel, initialized: datetime) -> dict | None:
+    def run_meta(self, model: Model, initialized: datetime) -> dict | None:
         """A run's `meta.json` (its variables and valid times), or None if the run isn't complete."""
         response = self.client.get(f"{run_url(_domain(model), initialized)}/meta.json")
         if response.status_code in (403, 404):
@@ -184,16 +184,16 @@ class OpenMeteoRunSource:
         response.raise_for_status()
         return json.loads(response.content)
 
-    def is_complete(self, model: ArchiveModel, initialized: datetime) -> bool:
+    def is_complete(self, model: Model, initialized: datetime) -> bool:
         # Open-Meteo writes meta.json once every variable of the run is written
         return self.run_meta(model, initialized) is not None
 
-    def open_run(self, model: ArchiveModel, initialized: datetime) -> OpenMeteoRunReader:
+    def open_run(self, model: Model, initialized: datetime) -> OpenMeteoRunReader:
         meta = self.run_meta(model, initialized)
         if meta is None:
             raise MissingField(f"{_domain(model)} has no complete run {initialized:%Y-%m-%d %HZ}")
         variables = frozenset(meta.get("variables", ()))
-        return OpenMeteoRunReader(self.client, run_url(_domain(model), initialized), model.region, initialized.astimezone(UTC), variables)
+        return OpenMeteoRunReader(self.client, run_url(_domain(model), initialized), region(model), initialized.astimezone(UTC), variables)
 
     def surface_height(self, domain: str) -> StaticGrid:
         """A domain's static surface height in metres, read once per check (see `StaticHeights`).

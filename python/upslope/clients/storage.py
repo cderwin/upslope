@@ -266,7 +266,7 @@ class StorageClient:
                 connect_timeout=10,
                 read_timeout=60,
                 retries={"mode": "standard", "max_attempts": 5},
-                # enough connections for the exporter's worker threads (boto's default is 10)
+                # enough connections for the sync's upload threads (boto's default is 10)
                 max_pool_connections=32,
             ),
         )

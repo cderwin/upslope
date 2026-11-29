@@ -9,16 +9,6 @@ import pytest
 from affine import Affine
 from pyproj import CRS
 
-from upslope.archive.config import (
-    ArchiveConfig,
-    ArchiveDefaults,
-    ArchiveModel,
-    ArchiveVariable,
-    ChunkShape,
-    DynamicalRunsConfig,
-    ShardShape,
-    SourceField,
-)
 from upslope.archive.dem import DemBuilder, DemGrid, Tile
 from upslope.archive.grid import RegionGrid
 from upslope.archive.point import (
@@ -34,30 +24,42 @@ from upslope.archive.point import (
     relative_humidity,
 )
 from upslope.archive.writer import RunWriter
-from upslope.models.config import HourRange, ValueQuantization
+from upslope.config import (
+    ChunkShape,
+    Defaults,
+    DynamicalSourceConfig,
+    ForecastConfig,
+    HourRange,
+    Model,
+    ShardShape,
+    SourceField,
+    ValueQuantization,
+    Variable,
+)
 
 RUN = datetime(2026, 11, 8, 0, tzinfo=UTC)
 REGION = (-126.0, 44.0, -116.0, 49.0)
 
 VARIABLES = [
-    ArchiveVariable("temperature_2m", "2 metre temperature", "degC", ValueQuantization(0.05, -80, 60)),
-    ArchiveVariable("dew_point_2m", "2 metre dew point", "degC", ValueQuantization(0.05, -90, 50)),
-    ArchiveVariable("relative_humidity_2m", "2 metre relative humidity", "%", ValueQuantization(0.1, 0, 100)),
-    ArchiveVariable("wind_u_10m", "eastward wind", "m s-1", ValueQuantization(0.05, -150, 150)),
-    ArchiveVariable("wind_v_10m", "northward wind", "m s-1", ValueQuantization(0.05, -150, 150)),
-    ArchiveVariable("precipitation", "precipitation", "mm", ValueQuantization(0.01, 0, 300), kind="sum"),
-    ArchiveVariable("shortwave_radiation", "shortwave", "W m-2", ValueQuantization(0.1, 0, 1500), kind="mean"),
+    Variable("temperature_2m", "2 metre temperature", "degC", ValueQuantization(0.05, -80, 60)),
+    Variable("dew_point_2m", "2 metre dew point", "degC", ValueQuantization(0.05, -90, 50)),
+    Variable("relative_humidity_2m", "2 metre relative humidity", "%", ValueQuantization(0.1, 0, 100)),
+    Variable("wind_u_10m", "eastward wind", "m s-1", ValueQuantization(0.05, -150, 150)),
+    Variable("wind_v_10m", "northward wind", "m s-1", ValueQuantization(0.05, -150, 150)),
+    Variable("precipitation", "precipitation", "mm", ValueQuantization(0.01, 0, 300), kind="sum"),
+    Variable("shortwave_radiation", "shortwave", "W m-2", ValueQuantization(0.1, 0, 1500), kind="mean"),
 ]
 
 
 def model(
     model_id: str = "fine", leads: list[HourRange] | None = None, variables: list[str] | None = None
-) -> ArchiveModel:
+) -> Model:
     names = variables or [v.id for v in VARIABLES]
-    return ArchiveModel(
+    return Model(
         id=model_id,
         name=model_id.upper(),
-        source=DynamicalRunsConfig("test"),
+        source=DynamicalSourceConfig("test"),
+        keep_runs=8,
         region=REGION,
         start_times=[0, 6, 12, 18],
         leads=leads or [HourRange(last=6, step=3)],
@@ -66,15 +68,15 @@ def model(
     )
 
 
-def config(*models: ArchiveModel) -> ArchiveConfig:
-    return ArchiveConfig(VARIABLES, list(models or [model()]), ArchiveDefaults(ChunkShape(2, 4, 4), ShardShape(8, 8)))
+def config(*models: Model) -> ForecastConfig:
+    return ForecastConfig(Defaults(REGION, chunks=ChunkShape(2, 4, 4), shards=ShardShape(8, 8)), VARIABLES, [], list(models or [model()]))
 
 
 def grid() -> RegionGrid:
     return RegionGrid(CRS.from_epsg(4326).to_wkt(), Affine(0.5, 0, -126.0, 0, -0.5, 49.0), (10, 20))
 
 
-def point(m: ArchiveModel, init: datetime, values: dict[str, list[float]], terrain: float | None = 1000.0) -> RunPoint:
+def point(m: Model, init: datetime, values: dict[str, list[float]], terrain: float | None = 1000.0) -> RunPoint:
     leads = np.array(m.lead_hours)
     return RunPoint(
         m, init, leads, -121.75, 46.75, terrain, {k: np.array(v, dtype=np.float64) for k, v in values.items()}

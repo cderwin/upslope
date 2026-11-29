@@ -1,18 +1,14 @@
 import warnings
 from collections import defaultdict
-from pathlib import Path
 from typing import Self
 
 import numpy as np
-import rasterio
 from affine import Affine
 from attrs import define
 from rasterio.errors import NotGeoreferencedWarning
-from rasterio.warp import Resampling
 
 from pyproj import Geod, Transformer
 
-from upslope.raster import footprint, warp_to_web_mercator, write_geotiff
 from upslope.models.uw_wrf.georegistration_document import AnnotationDocument, GeographicPoint, PixelAnnotation
 
 
@@ -166,33 +162,6 @@ class Registration:
 
     # Pixel (corner-based col, row) -> WRF Lambert conformal meters, per map type
     domain_transforms: dict[str, Affine]
-
-    def georegister(self, forecast_image: Path, registered_forecast_image: Path, domain: str) -> None:
-        """Place a raw forecast frame on the WRF Lambert grid and warp it to Web Mercator.
-
-        Args:
-            forecast_image: Path to the raw forecast image (usually a GIF).
-            registered_forecast_image: Path to write the georeferenced GeoTIFF.
-            domain: Domain whose transform to use. Raises ValueError if unknown.
-        """
-        if domain not in self.domain_transforms:
-            raise ValueError(f"no transform exists for provided domain `{domain}`")
-
-        src_transform = self.domain_transforms[domain]
-
-        with rasterio.open(forecast_image) as src:
-            data = src.read()  # shape: (bands, rows, cols); GIFs are usually 1 paletted band
-            try:
-                cmap = src.colormap(1)
-            except ValueError:
-                cmap = None
-            nodata = src.nodata if src.nodata is not None else unused_palette_index(data)
-
-        # nearest: palette indices can't be blended
-        warped, dst_transform = warp_to_web_mercator(data, WRF_LAMBERT_CRS, src_transform, nodata, Resampling.nearest)
-        extent = footprint(WRF_LAMBERT_CRS, src_transform, data.shape[2], data.shape[1])
-        # keeps the GIF's palette so colors render correctly
-        write_geotiff(registered_forecast_image, warped, dst_transform, nodata, cmap, extent=extent)
 
     @classmethod
     def build(cls, document: AnnotationDocument) -> Self:

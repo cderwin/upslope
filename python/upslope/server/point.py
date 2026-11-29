@@ -57,7 +57,7 @@ class PointController(Controller):
             raise ServiceUnavailableException("point forecasts aren't enabled on this server (ARCHIVE_CACHE_DIR)")
         model_ids, variable_ids = _ids(models), _ids(variables)
         if model_ids is not None:
-            known = [m.id for m in cache.config.models]
+            known = [m.id for m in cache.config.gridded_models]
             if unknown := [m for m in model_ids if m not in known]:
                 raise ValidationException(f"unknown models {', '.join(unknown)}; known: {', '.join(known)}")
         timings = PointTimings()

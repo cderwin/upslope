@@ -5,20 +5,35 @@ from pathlib import Path
 import pytest
 from litestar.testing import TestClient
 
-from upslope.clients.forecasts import EXPORT_STATUS, INDEX, ForecastStore
+from upslope.clients.forecasts import INDEX, STATUS, ForecastStore
 from upslope.clients.storage import StoredObject
-from upslope.models.config import HourRange, LayerConfig, ModelConfig, ModelsConfig, VariableConfig
-from upslope.models.manifest import (
-    ExportStatus, ForecastIndex, InProgress, LayerProgress, ModelCheckStatus, ModelIndex, RunManifest, RunPointer,
+from upslope.config import (
+    Defaults,
+    ForecastConfig,
+    HourRange,
+    Layer,
+    MapConfig,
+    MapLayerConfig,
+    Model,
+    UwWrfSourceConfig,
 )
 from upslope.server.app import create_app
-from upslope.server.forecast import STALL_AFTER, RunRef, StatusCache, in_progress_status
+from upslope.server.forecast import RunRef, StatusCache
+from upslope.sync.manifest import ForecastIndex, ModelIndex, ModelSyncStatus, RunManifest, RunPointer, SyncStatus
 
 INITIALIZED = datetime(2026, 10, 21, 12, tzinfo=UTC)
-LAYER = LayerConfig("surface-temp", "Surface temperature", "https://x/{init:%Y%m%d%H}/{hour:02d}.gif", HourRange(last=3), "washington")
-CONFIG = ModelsConfig(
-    [ModelConfig("uwwrf_4km", "UW WRF 4km", [0, 12], [LAYER]), ModelConfig("uwwrf_12km", "UW WRF 12km", [0, 12], [LAYER])],
-    [VariableConfig("surface-temp", "Surface temperature", "Temperature")],
+LAYER = MapLayerConfig("surface-temp", HourRange(last=3), "https://x/{init:%Y%m%d%H}/{hour:02d}.gif", "washington")
+
+
+def uw_model(model_id: str, name: str) -> Model:
+    return Model(model_id, name, UwWrfSourceConfig(), [0, 12], 14, map=MapConfig([LAYER]))
+
+
+CONFIG = ForecastConfig(
+    Defaults((-126.0, 44.0, -116.0, 49.0)),
+    [],
+    [Layer("surface-temp", "Surface temperature", "Temperature"), Layer("longwave", "Longwave", "Clouds")],
+    [uw_model("uwwrf_4km", "UW WRF 4km"), uw_model("uwwrf_12km", "UW WRF 12km")],
     default_model="uwwrf_12km",
 )
 RUN_KEY = "forecasts/uwwrf_4km/2026/10/21/1200Z"
@@ -29,15 +44,15 @@ DATA_URL = "https://data.example/forecasts"
 def export_run(
     storage, model: str = "uwwrf_4km", initialized: datetime = INITIALIZED, latest: bool = True, index: bool = True
 ) -> None:
-    """Write a run, and (as the exporter does after each check) the index."""
+    """Write a run, and (as the sync does after each model's check) the index."""
     store = ForecastStore(storage)
-    store.storage.put_bytes(f"{store.run_prefix(model, initialized)}/surface-temp/2026-10-21T1500.png", b"png-bytes", "image/png")
+    store.storage.put_bytes(f"{store.run_prefix(model, initialized)}/surface-temp/2026-10-21T1500-x.pmtiles", b"tiles", "application/vnd.pmtiles")
     manifest = RunManifest(model, "UW WRF 4km", initialized, 1, initialized, [])
     store.write_manifest(manifest)
     if latest:
         store.write_latest(RunPointer.to(manifest, initialized))
     if index:
-        store.write_index(ForecastIndex([store.read_model_index(m.id) for m in CONFIG.models]))
+        store.write_index(ForecastIndex([store.read_model_index(m.id) for m in CONFIG.map_models]))
 
 
 @pytest.fixture
@@ -80,43 +95,43 @@ def test_status_lists_latest_and_retained_runs(client: TestClient) -> None:
                 "name": "UW WRF 4km",
                 "layers": ["surface-temp"],
                 "latest": {"initialized": "2026-10-21T12:00:00+00:00", "path": "2026/10/21/1200Z"},
-                "in_progress": None,
                 "runs": [
                     {"initialized": "2026-10-21T12:00:00+00:00", "path": "2026/10/21/1200Z"},
                     {"initialized": "2026-10-21T00:00:00+00:00", "path": "2026/10/21/0000Z"},
                 ],
             },
-            {"id": "uwwrf_12km", "name": "UW WRF 12km", "layers": ["surface-temp"], "latest": None, "in_progress": None, "runs": []},
+            {"id": "uwwrf_12km", "name": "UW WRF 12km", "layers": ["surface-temp"], "latest": None, "runs": []},
         ],
+        # only the layers some model shows
         "variables": [{"id": "surface-temp", "name": "Surface temperature", "group": "Temperature"}],
         "default_model": "uwwrf_12km",
         "data_url": DATA_URL,
-        "export": None,
-        "export_overdue": False,
+        "sync": None,
+        "sync_overdue": False,
     }
 
 
-def test_status_reports_the_exporters_health(memory_storage) -> None:
-    """The exporter (another process) records each check; the status shows failures and when it's overdue."""
+def test_status_reports_the_syncs_health(memory_storage) -> None:
+    """The sync (another process) records each check; the status shows failures and when it's overdue."""
     store = ForecastStore(memory_storage)
     finished = INITIALIZED + timedelta(minutes=3)
-    store.write_export_status(
-        ExportStatus(
+    store.write_status(
+        SyncStatus(
             "failed", 7, INITIALIZED, overdue_after=INITIALIZED + timedelta(minutes=25), finished_at=finished,
             next_check_at=INITIALIZED + timedelta(minutes=15), consecutive_failures=2,
-            models=[ModelCheckStatus("uwwrf_4km", "failed", error="HTTP 503"), ModelCheckStatus("uwwrf_12km", "ok", frames=3)],
+            models=[ModelSyncStatus("uwwrf_4km", "failed", error="HTTP 503"), ModelSyncStatus("uwwrf_12km", "ok", frames=3)],
         )
     )
 
     now = INITIALIZED + timedelta(minutes=10)
     cache = StatusCache(store, CONFIG, DATA_URL, now=lambda: now)
     on_time = asyncio.run(cache.get())
-    assert not on_time.export_overdue
-    assert (on_time.export.state, on_time.export.check, on_time.export.consecutive_failures) == ("failed", 7, 2)
-    assert on_time.export.models[0].error == "HTTP 503"
+    assert not on_time.sync_overdue
+    assert (on_time.sync.state, on_time.sync.check, on_time.sync.consecutive_failures) == ("failed", 7, 2)
+    assert on_time.sync.models[0].error == "HTTP 503"
     # worked out per request, without waiting for a refresh
     now = INITIALIZED + timedelta(minutes=30)
-    assert asyncio.run(cache.get()).export_overdue
+    assert asyncio.run(cache.get()).sync_overdue
 
 
 def test_status_cached_across_requests(client: TestClient, storage) -> None:
@@ -144,8 +159,8 @@ def test_status_comes_from_the_index(memory_storage) -> None:
     store = ForecastStore(memory_storage)
     pointer = RunPointer("uwwrf_12km", INITIALIZED, "2026/10/21/1200Z", INITIALIZED)
     store.write_index(ForecastIndex([
-        ModelIndex("uwwrf_12km", pointer, None, [INITIALIZED]),
-        ModelIndex("retired", pointer, None, [INITIALIZED]),  # no longer configured: left out
+        ModelIndex("uwwrf_12km", pointer, [INITIALIZED]),
+        ModelIndex("retired", pointer, [INITIALIZED]),  # no longer configured: left out
     ]))
     export_run(memory_storage, index=False)  # in storage, but not yet in the index
     calls = counting_gets(memory_storage)
@@ -156,7 +171,7 @@ def test_status_comes_from_the_index(memory_storage) -> None:
         ("uwwrf_4km", None, []),
         ("uwwrf_12km", RunRef(INITIALIZED, "2026/10/21/1200Z"), [RunRef(INITIALIZED, "2026/10/21/1200Z")]),
     ]
-    assert sorted(key for key, _ in calls) == [EXPORT_STATUS, INDEX]
+    assert sorted(key for key, _ in calls) == [INDEX, STATUS]
 
 
 def test_refresh_rereads_only_changed_files(memory_storage) -> None:
@@ -168,17 +183,17 @@ def test_refresh_rereads_only_changed_files(memory_storage) -> None:
     async def scenario() -> None:
         await cache.refresh()
         await cache.refresh()
-        assert set(calls[-2:]) == {(INDEX, True), (EXPORT_STATUS, False)}  # no export status: re-read until there is one
+        assert set(calls[-2:]) == {(INDEX, True), (STATUS, False)}  # no status: re-read until there is one
         store.write_index(ForecastIndex([ModelIndex("uwwrf_4km", runs=[INITIALIZED])]))
         await cache.refresh()
-        assert set(calls[-2:]) == {(INDEX, False), (EXPORT_STATUS, False)}
+        assert set(calls[-2:]) == {(INDEX, False), (STATUS, False)}
         assert (await cache.get()).models[0].runs == [RunRef(INITIALIZED, "2026/10/21/1200Z")]
 
     asyncio.run(scenario())
 
 
 def test_status_lists_no_runs_until_the_index_exists(memory_storage) -> None:
-    """In a new bucket, before the exporter's first check, every model is listed with no runs."""
+    """In a new bucket, before the sync's first check, every model is listed with no runs."""
     export_run(memory_storage, index=False)
     store = ForecastStore(memory_storage)
     cache = StatusCache(store, CONFIG, DATA_URL)
@@ -202,7 +217,7 @@ def test_requests_dont_wait_for_storage_once_loaded(memory_storage) -> None:
         reads = len(calls)
         export_run(memory_storage)
         assert (await cache.get()).models[0].latest is None
-        assert len(calls) == reads == 2  # the index (missing) and the export status
+        assert len(calls) == reads == 2  # the index (missing) and the sync's status
 
     asyncio.run(scenario())
 
@@ -234,55 +249,6 @@ def test_background_refresh_keeps_going_after_failures(memory_storage) -> None:
 
     asyncio.run(scenario())
     assert sleeps == [60.0, 60.0, 60.0]
-
-
-def test_status_includes_in_progress_run(client: TestClient, storage) -> None:
-    run = INITIALIZED + timedelta(hours=12)
-    checked = run + timedelta(hours=2)
-    ForecastStore(storage).write_in_progress(
-        InProgress("uwwrf_4km", run, "2026/10/22/0000Z", checked, [LayerProgress("surface-temp", 3, 0, checked)])
-    )
-    export_run(storage, initialized=run, latest=False)
-    # a fresh app, since the fixture's has already cached the status
-    with TestClient(create_app(storage=storage, webapp_dist=Path("/nonexistent"), config=CONFIG)) as fresh:
-        status = fresh.get("/fx/status").json()["models"][0]
-    assert status["latest"]["path"] == "2026/10/21/1200Z"
-    assert status["runs"][0]["path"] == "2026/10/22/0000Z"
-    progress = status["in_progress"]
-    assert (progress["path"], progress["complete"]) == ("2026/10/22/0000Z", False)
-    assert progress["layers"][0]["id"] == "surface-temp" and progress["layers"][0]["name"] == "Surface temperature"
-    assert (progress["layers"][0]["available_hour"], progress["layers"][0]["last_hour"]) == (0, 3)
-
-
-NOW = datetime(2026, 10, 22, 6, tzinfo=UTC)
-
-
-@pytest.mark.parametrize(
-    ("layer", "state"),
-    [
-        (LayerProgress("surface-temp", 3, 3, NOW - timedelta(hours=5)), "complete"),
-        (LayerProgress("surface-temp", 3, 0, NOW - timedelta(minutes=20)), "waiting"),
-        (LayerProgress("surface-temp", 3, 0, NOW - STALL_AFTER - timedelta(minutes=1)), "stalled"),
-        (LayerProgress("surface-temp", 3, 0, NOW, "hour 3: HTTP 503", NOW), "error"),
-        # no frames yet: measured from when the run's first frame arrived (the other layer's)
-        (LayerProgress("surface-temp", 3, None, None), "stalled"),
-    ],
-)
-def test_layer_states(layer: LayerProgress, state: str) -> None:
-    other = LayerProgress("snow", 6, 3, NOW - timedelta(hours=3))
-    model = ModelConfig("m", "M", [0], [LAYER, LayerConfig("snow", "Snow", LAYER.url, HourRange(first=3, last=6), "washington")])
-    status = in_progress_status(model, InProgress("m", NOW, "p", NOW, [layer, other]), NOW)
-    assert status.layers[0].state == state
-    assert status.layers[1].state == "stalled"
-    assert not status.complete
-
-
-def test_layer_states_for_new_and_finished_runs() -> None:
-    model = ModelConfig("m", "M", [0], [LAYER])
-    # a layer added to the config since the last check is waiting
-    assert in_progress_status(model, InProgress("m", NOW, "p", NOW, []), NOW).layers[0].state == "waiting"
-    done = in_progress_status(model, InProgress("m", NOW, "p", NOW, [LayerProgress("surface-temp", 3, 3, NOW)]), NOW)
-    assert done.complete and done.layers[0].name == "Surface temperature"
 
 
 # --- other paths

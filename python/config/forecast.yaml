@@ -1,0 +1,405 @@
+# Every forecast model: where its runs come from, what's archived from them (point forecasts) and what the map
+# shows of them. Loaded by upslope/config.py; `upslope sync-loop` reads each complete run once from its source,
+# archives it and draws its map frames. See python/README.md for the storage layout. Check a model against its live
+# source with `upslope archive-check -m <model>`.
+#
+# Model and layer ids appear in map URLs (/map/<model>/<layer>), storage keys and annotation image sources, so
+# renaming one breaks links. Names are for display only and can change freely.
+#
+# defaults      Settings models take unless they set their own:
+#   region        [west, south, east, north] in degrees: the area gridded models keep and draw.
+#   start_times   UTC hours of the runs to sync.
+#   keep_runs     How many of a model's newest complete runs to keep, archived and on the map.
+#   runs_per_check  Most runs of a model archived per check (a new run, plus some backlog).
+#   chunks        {leads, rows, cols}: an archived array's inner chunk, what one read decodes. A point's series
+#                 reads leads/chunk-leads chunks; a map of one lead time reads (rows/chunk-rows) x (cols/chunk-cols).
+#   shards        {rows, cols}: grid cells per shard (one stored object, holding every lead time); whole chunks.
+#
+# variables     The standard variables archived, by id. Every model stores a variable the same way:
+#   name          Display name (point forecasts; the array's long_name).
+#   units         Units it's stored in: degC, m s-1, mm, %, 1, W m-2, hPa, m or degree.
+#   kind          instant (the default), or sum / mean: the amount or mean over the interval ending at each lead
+#                 time, since the variable's previous lead time with data. Summing a `sum` over lead times gives
+#                 the total.
+#   values        {step, min, max}: stored as int16 steps of `step` from min to max (values beyond are clamped).
+#
+# layers        What the map shows, by id, in the order the map lists them. Layers with the same id are one
+#               choice on the map, with a model to pick among the models that have it.
+#   name, group   Display name, and the heading it's listed under.
+#   from          The archived variable(s) a gridded layer is drawn from. Layers without one are image-only (UW
+#                 WRF draws them).
+#   derive        value (the default); wind_speed (from [u, v]); sum (a sum variable's amounts over the last
+#                 `hours` hours); accumulated (a sum variable's amounts since the run started).
+#   scale         Color scale and display units (upslope/sync/scales.py), e.g. temperature_f, precip_in.
+#   values        {step, min, max}: how the map's value readout stores numbers, as int16 steps in the scale's
+#                 display units. (max - min) / step must be at most 65534.
+#
+# default_model The model the map opens on, and switches to when the viewer's model lacks a layer (unless the
+#               viewer has picked a default model of their own in settings).
+#
+# models
+#   id, name     Storage key and map URL id; display name (map and point forecasts).
+#   source       {kind: dynamical, dataset: <catalog id>} (https://dynamical.org/catalog/),
+#                {kind: openmeteo, domain: <domain>} (s3://openmeteo/data_run/<domain>/), or
+#                {kind: uw_wrf} for UW WRF map images placed with the georegistration annotations (nothing archived).
+#   attribution  Credit for the data, stored with each run and shown with its frames (CC BY datasets require it).
+#   start_times, keep_runs, lookback_hours (how far back to look for runs; default 48), region: as in defaults.
+#   Gridded models (dynamical, openmeteo) also take:
+#   leads        Lead times every run is archived with, as hour ranges {first, last, step}; runs share this axis.
+#   variables    Standard variable -> upstream field: a name, or {fields: [...], derive: ...}:
+#                  value               the field as it is
+#                  run_total           a total since the run started -> the amount over each interval
+#                  run_total_mean      an integral since the run started (W s m-2) -> the mean over each interval
+#                  rate                a rate averaged over each interval (per second) -> the amount over it
+#                  reset_6h_mean       a mean since the last lead divisible by 6 (GFS) -> the mean over each interval
+#                  grid_wind_u/v       eastward / northward wind from grid-relative [u, v]
+#                  speed_direction_u/v eastward / northward wind from [speed, direction it blows from]
+#                  freezing_level      [height] or [height, surface height]: at or below the surface -> 0
+#   terrain      The model's surface height, archived with each run (point forecasts adjust temperatures with it):
+#                {field: <upstream field>} from the run itself where the source has one, else
+#                {openmeteo: <domain>}, Open-Meteo's static HSURF for the same model (used only where its grid's
+#                cells line up with the run's). A run whose terrain can't be read is archived without it.
+#   chunks, shards  Override the defaults.
+#   map          What the map shows of it (none: point forecasts only):
+#     layers     Layer ids; a gridded model's layer may also be {id, hours} to draw other hours than the model's.
+#                A UW WRF layer is {id, url, hours, maptype}:
+#                  url      Image URL for one forecast hour. Fields: {init} is the run's initialization time
+#                           (a datetime, so use a strftime format such as {init:%Y%m%d%H}); {hour} is the hour.
+#                  hours    Forecast hours published: first (default 0) to last, every step (default 3) hours.
+#                  maptype  Georegistration annotations to place the images with (a maptype in the annotation
+#                           document).
+#     hours      Gridded models: forecast hours to draw (default: every lead time a layer can be drawn at; a
+#                3-hour sum needs a lead time 3 hours earlier).
+#
+# UW WRF images: https://a.atmos.washington.edu/wrfrt/data/<YYYYMMDDHH>/images_<domain>/<map prefix><variable>.<HH>.0000.gif
+#   domains: d1 36km, d2 12km, d3 4km, d4 1.33km
+#   map prefixes: "" for the domain's full map, wa_ washington, ww_ western-washington
+#   3-hour accumulations (pcp3, snow3, msnow3) have an empty hour 0 and no hour 3, so they start at 6.
+#   Each domain frames its maps differently, so each (domain, map) pair needs its own maptype:
+#     d3: "" pacific-northwest, wa_ washington
+#     d4: "" pacific-northwest-hr, ww_ western-washington. d4 runs to hour 72, and intcld, olr, fzlt
+#         and fzlc exist only on its full map.
+
+defaults:
+  region: [-127, 41.5, -113, 50]
+  start_times: [0, 6, 12, 18]
+  keep_runs: 8
+  runs_per_check: 2
+  chunks: {leads: 6, rows: 64, cols: 64}
+  shards: {rows: 512, cols: 512}
+
+variables:
+  temperature_2m: {name: 2 metre temperature, units: degC, values: {step: 0.05, min: -80, max: 60}}
+  dew_point_2m: {name: 2 metre dew point, units: degC, values: {step: 0.05, min: -90, max: 50}}
+  relative_humidity_2m: {name: 2 metre relative humidity, units: "%", values: {step: 0.1, min: 0, max: 100}}
+  wind_u_10m: {name: 10 metre eastward wind, units: m s-1, values: {step: 0.05, min: -150, max: 150}}
+  wind_v_10m: {name: 10 metre northward wind, units: m s-1, values: {step: 0.05, min: -150, max: 150}}
+  wind_gust_10m: {name: 10 metre wind gust, units: m s-1, values: {step: 0.05, min: 0, max: 150}}
+  precipitation: {name: precipitation (water equivalent), units: mm, kind: sum, values: {step: 0.01, min: 0, max: 300}}
+  snowfall_water_equivalent: {name: snowfall water equivalent, units: mm, kind: sum, values: {step: 0.01, min: 0, max: 300}}
+  snowfall: {name: snowfall (depth), units: m, kind: sum, values: {step: 0.0001, min: 0, max: 3}}
+  snow_depth: {name: snow depth, units: m, values: {step: 0.001, min: 0, max: 30}}
+  freezing_level: {name: freezing level height above sea level (0 at or below the surface), units: m, values: {step: 1, min: 0, max: 8000}}
+  cloud_cover: {name: total cloud cover, units: "%", values: {step: 0.1, min: 0, max: 100}}
+  shortwave_radiation: {name: downward shortwave radiation at the surface, units: W m-2, kind: mean, values: {step: 0.1, min: 0, max: 1500}}
+  pressure_msl: {name: pressure reduced to mean sea level, units: hPa, values: {step: 0.01, min: 850, max: 1100}}
+
+layers:
+  surface-temp:
+    {name: Surface temperature, group: Temperature, from: temperature_2m, scale: temperature_f, values: {step: 0.1, min: -80, max: 140}}
+  10m-wind-speed:
+    name: 10m wind speed
+    group: Wind
+    from: [wind_u_10m, wind_v_10m]
+    derive: wind_speed
+    scale: wind_mph
+    values: {step: 0.1, min: 0, max: 250}
+  3-hour-precip:
+    {name: 3-hour precipitation, group: Precipitation, from: precipitation, derive: sum, hours: 3, scale: precip_in, values: {step: 0.001, min: 0, max: 20}}
+  6-hour-precip:
+    {name: 6-hour precipitation, group: Precipitation, from: precipitation, derive: sum, hours: 6, scale: precip_in, values: {step: 0.001, min: 0, max: 30}}
+  snow:
+    {name: 3-hour snowfall, group: Snow, from: snowfall, derive: sum, hours: 3, scale: snow_in, values: {step: 0.01, min: 0, max: 100}}
+  model-snow: {name: 3-hour model snowfall, group: Snow}
+  accumulated-snowfall:
+    {name: Accumulated snowfall, group: Snow, from: snowfall, derive: accumulated, scale: snow_in, values: {step: 0.01, min: 0, max: 600}}
+  snow-depth:
+    {name: Snow depth, group: Snow, from: snow_depth, scale: snow_in, values: {step: 0.01, min: 0, max: 600}}
+  freezing-level:
+    {name: Freezing level, group: Freezing level, from: freezing_level, scale: height_ft, values: {step: 1, min: 0, max: 30000}}
+  cloud-cover:
+    {name: Cloud cover, group: Clouds, from: cloud_cover, scale: cloud_pct, values: {step: 0.5, min: 0, max: 100}}
+  integrated-cloud: {name: Integrated cloud, group: Clouds}
+  longwave: {name: Outgoing longwave radiation, group: Clouds}
+
+default_model: uwwrf_4km
+
+models:
+  - id: uwwrf_4km
+    name: UW WRF 4km
+    source: {kind: uw_wrf}
+    start_times: [0, 12]
+    keep_runs: 14
+    map:
+      layers:
+        - id: surface-temp
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/wa_tsfc.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: washington
+        - id: 10m-wind-speed
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/wa_wssfc.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: washington
+        - id: integrated-cloud
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/intcld.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: pacific-northwest
+        - id: longwave
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/olr.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: pacific-northwest
+        - id: 3-hour-precip
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/wa_pcp3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 120}
+          maptype: washington
+        - id: snow
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/wa_snow3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 120}
+          maptype: washington
+        - id: model-snow
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/msnow3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 120}
+          maptype: pacific-northwest
+        - id: accumulated-snowfall
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/snowacc.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: pacific-northwest
+        - id: freezing-level
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/fzlc.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: pacific-northwest
+        - id: snow-depth
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/snodep.{hour:02d}.0000.gif
+          hours: {last: 120}
+          maptype: pacific-northwest
+
+  - id: uwwrf_1.33km
+    name: UW WRF 1.33km
+    source: {kind: uw_wrf}
+    start_times: [0, 12]
+    keep_runs: 14
+    map:
+      layers:
+        - id: surface-temp
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_tsfc.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: western-washington
+        - id: 10m-wind-speed
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_wssfc.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: western-washington
+        - id: integrated-cloud
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/intcld.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: pacific-northwest-hr
+        - id: longwave
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/olr.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: pacific-northwest-hr
+        - id: 3-hour-precip
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_pcp3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 72}
+          maptype: western-washington
+        - id: snow
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_snow3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 72}
+          maptype: western-washington
+        - id: model-snow
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_msnow3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 72}
+          maptype: western-washington
+        - id: accumulated-snowfall
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_snowacc.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: western-washington
+        - id: freezing-level
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/fzlc.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: pacific-northwest-hr
+        - id: snow-depth
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d4/ww_snodep.{hour:02d}.0000.gif
+          hours: {last: 72}
+          maptype: western-washington
+
+  - id: hrrr_3km
+    name: HRRR
+    source: {kind: dynamical, dataset: noaa-hrrr-forecast-48-hour-virtual}
+    attribution: NOAA NWS NCEP HRRR data processed by dynamical.org from NOAA Open Data Dissemination archives (CC BY 4.0).
+    terrain: {field: geopotential_height_surface}
+    leads: [{last: 48, step: 1}]
+    variables:
+      temperature_2m: temperature_2m
+      dew_point_2m: dew_point_temperature_2m
+      relative_humidity_2m: relative_humidity_2m
+      # grid-relative components (along the Lambert grid's x and y)
+      wind_u_10m: {fields: [wind_u_10m, wind_v_10m], derive: grid_wind_u}
+      wind_v_10m: {fields: [wind_u_10m, wind_v_10m], derive: grid_wind_v}
+      wind_gust_10m: wind_gust_surface
+      precipitation: {fields: [total_precipitation_run_total_surface], derive: run_total}
+      snowfall_water_equivalent: {fields: [snowfall_water_equivalent_run_total_surface], derive: run_total}
+      snowfall: {fields: [total_snowfall_run_total_surface], derive: run_total}
+      snow_depth: snow_thickness_surface
+      # NaN where the freezing level is at or below ground
+      freezing_level: {fields: [geopotential_height_0c_isotherm], derive: freezing_level}
+      cloud_cover: total_cloud_cover_atmosphere
+      shortwave_radiation: downward_short_wave_radiation_flux_surface
+      pressure_msl: pressure_reduced_to_mean_sea_level
+    map:
+      layers: [surface-temp, 10m-wind-speed, 3-hour-precip, snow, accumulated-snowfall, snow-depth, freezing-level, cloud-cover]
+
+  - id: rrfs_3km
+    name: RRFS
+    source: {kind: dynamical, dataset: noaa-rrfs-forecast-84-hour-virtual}
+    attribution: NOAA NWS NCEP RRFS data processed by dynamical.org from NOAA Open Data Dissemination archives (CC BY 4.0).
+    terrain: {field: geopotential_height_surface}
+    leads: [{last: 84, step: 1}]
+    variables:
+      temperature_2m: temperature_2m
+      dew_point_2m: dew_point_temperature_2m
+      relative_humidity_2m: relative_humidity_2m
+      wind_u_10m: {fields: [wind_u_10m, wind_v_10m], derive: grid_wind_u}
+      wind_v_10m: {fields: [wind_u_10m, wind_v_10m], derive: grid_wind_v}
+      wind_gust_10m: wind_gust_surface
+      precipitation: {fields: [total_precipitation_run_total_surface], derive: run_total}
+      snowfall_water_equivalent: {fields: [total_snow_precipitation_run_total_surface], derive: run_total}
+      snowfall: {fields: [total_snowfall_run_total_surface], derive: run_total}
+      snow_depth: snow_thickness_surface
+      # below ground, the height is under the terrain rather than NaN
+      freezing_level: {fields: [geopotential_height_0c_isotherm, geopotential_height_surface], derive: freezing_level}
+      # averaged over the preceding hour: already the mean over each interval
+      cloud_cover: total_cloud_cover_atmosphere
+      shortwave_radiation: downward_short_wave_radiation_flux_surface
+      pressure_msl: pressure_reduced_to_mean_sea_level
+    map:
+      hours: {last: 84, step: 3}
+      layers: [surface-temp, 10m-wind-speed, 3-hour-precip, snow, accumulated-snowfall, snow-depth, freezing-level, cloud-cover]
+
+  - id: gfs_0.25
+    name: GFS
+    source: {kind: dynamical, dataset: noaa-gfs-forecast-virtual}
+    attribution: NOAA NWS NCEP GFS data processed by dynamical.org from NOAA Open Data Dissemination archives (CC BY 4.0).
+    terrain: {field: geopotential_height_surface}
+    leads: [{last: 120, step: 1}, {first: 123, last: 384, step: 3}]
+    # a coarse grid: the region is one chunk across, so longer chunks in time make a point's series fewer reads
+    chunks: {leads: 24}
+    variables:
+      temperature_2m: temperature_2m
+      dew_point_2m: dew_point_temperature_2m
+      relative_humidity_2m: relative_humidity_2m
+      wind_u_10m: wind_u_10m
+      wind_v_10m: wind_v_10m
+      wind_gust_10m: wind_gust_surface
+      precipitation: {fields: [total_precipitation_run_total_surface], derive: run_total}
+      snow_depth: snow_thickness_surface
+      # 0 marks a freezing level at or below the surface
+      freezing_level: {fields: [geopotential_height_0c_isotherm, geopotential_height_surface], derive: freezing_level}
+      cloud_cover: {fields: [total_cloud_cover_atmosphere], derive: reset_6h_mean}
+      shortwave_radiation: {fields: [downward_short_wave_radiation_flux_surface], derive: reset_6h_mean}
+      pressure_msl: pressure_reduced_to_mean_sea_level
+    map:
+      hours: {last: 240, step: 3}
+      layers: [surface-temp, 10m-wind-speed, 3-hour-precip, snow-depth, freezing-level, cloud-cover]
+
+  - id: aifs_0.25
+    name: ECMWF AIFS
+    source: {kind: dynamical, dataset: ecmwf-aifs-single-forecast-virtual}
+    attribution: ECMWF AIFS Single forecast data processed by dynamical.org from ECMWF Open Data (CC BY 4.0).
+    terrain: {field: geopotential_height_surface}
+    leads: [{last: 360, step: 6}]
+    chunks: {leads: 24}
+    variables:
+      temperature_2m: temperature_2m
+      dew_point_2m: dew_point_temperature_2m
+      wind_u_10m: wind_u_10m
+      wind_v_10m: wind_v_10m
+      precipitation: {fields: [total_precipitation_run_total_surface], derive: run_total}
+      snowfall_water_equivalent: {fields: [snowfall_water_equivalent_run_total_surface], derive: run_total}
+      cloud_cover: total_cloud_cover_atmosphere
+      shortwave_radiation: {fields: [downward_short_wave_radiation_run_total_surface], derive: run_total_mean}
+      pressure_msl: pressure_reduced_to_mean_sea_level
+    map:
+      # 6-hourly steps, so accumulations are over 6 hours
+      layers: [surface-temp, 10m-wind-speed, 6-hour-precip, cloud-cover]
+
+  - id: hrdps_2.5km
+    name: HRDPS
+    # a materialized dataset (no virtual one exists): a run appears once it's complete
+    source: {kind: dynamical, dataset: eccc-hrdps-forecast}
+    # the ECCC Data Servers End-use Licence 2.1: https://eccc-msc.github.io/open-data/licence/readme_en/
+    attribution: ECCC HRDPS data processed by dynamical.org from Environment and Climate Change Canada (ECCC End-use Licence).
+    # dynamical.org's HRDPS has no surface height
+    terrain: {openmeteo: cmc_gem_hrdps}
+    leads: [{last: 48, step: 1}]
+    variables:
+      temperature_2m: temperature_2m
+      dew_point_2m: dew_point_temperature_2m
+      # direction relative to true north, not the rotated grid's
+      wind_u_10m: {fields: [wind_speed_10m, wind_direction_10m], derive: speed_direction_u}
+      wind_v_10m: {fields: [wind_speed_10m, wind_direction_10m], derive: speed_direction_v}
+      wind_gust_10m: wind_gust_10m
+      # a rate averaged since the previous hour
+      precipitation: {fields: [precipitation_surface], derive: rate}
+      # NaN at lead time 0
+      cloud_cover: total_cloud_cover_atmosphere
+      # averaged since the previous hour
+      shortwave_radiation: downward_short_wave_radiation_flux_surface
+      pressure_msl: pressure_reduced_to_mean_sea_level
+    map:
+      layers:
+        - surface-temp
+        - 10m-wind-speed
+        - 3-hour-precip
+        # missing at hour 0
+        - {id: cloud-cover, hours: {first: 1, last: 48, step: 1}}
+
+  - id: ifs_0.25
+    name: ECMWF IFS
+    source: {kind: openmeteo, domain: ecmwf_ifs025}
+    attribution: ECMWF IFS open data (CC BY 4.0), processed by Open-Meteo (CC BY 4.0).
+    terrain: {openmeteo: ecmwf_ifs025}
+    # 00Z and 12Z run to 360 hours; 06Z and 18Z to 144 (their later lead times are empty)
+    leads: [{last: 144, step: 3}, {first: 150, last: 360, step: 6}]
+    chunks: {leads: 24}
+    variables:
+      temperature_2m: temperature_2m
+      relative_humidity_2m: relative_humidity_2m
+      wind_u_10m: wind_u_component_10m
+      wind_v_10m: wind_v_component_10m
+      wind_gust_10m: wind_gusts_10m
+      # Open-Meteo stores amounts and means over the interval ending at each time
+      precipitation: precipitation
+      snowfall_water_equivalent: snowfall_water_equivalent
+      snow_depth: snow_depth
+      cloud_cover: cloud_cover
+      shortwave_radiation: shortwave_radiation
+      pressure_msl: pressure_msl
+
+  - id: nbm_2.5km
+    name: NBM
+    source: {kind: openmeteo, domain: ncep_nbm_conus}
+    attribution: NOAA NWS National Blend of Models, processed by Open-Meteo (CC BY 4.0).
+    terrain: {openmeteo: ncep_nbm_conus}
+    # NBM runs hourly; Open-Meteo keeps one every 3 hours, and the 6-hourly runs share these lead times
+    leads: [{first: 1, last: 36, step: 1}, {first: 39, last: 192, step: 3}, {first: 198, last: 264, step: 6}]
+    variables:
+      temperature_2m: temperature_2m
+      relative_humidity_2m: relative_humidity_2m
+      wind_u_10m: {fields: [wind_speed_10m, wind_direction_10m], derive: speed_direction_u}
+      wind_v_10m: {fields: [wind_speed_10m, wind_direction_10m], derive: speed_direction_v}
+      wind_gust_10m: wind_gusts_10m
+      # hourly amounts to 36 hours, then 6-hourly (empty at the 3-hourly times between)
+      precipitation: precipitation
+      snowfall_water_equivalent: snowfall_water_equivalent
+      snowfall: snowfall
+      cloud_cover: cloud_cover
+      shortwave_radiation: shortwave_radiation

@@ -115,7 +115,7 @@ class AnnotationDocument:
         revision: Increases with every change to the draft. A published copy keeps the revision of the
             draft it was published from.
         geographic_points: Landmarks keyed by point key.
-        maptypes: Annotated images per maptype (the `maptype` names in python/config/models.yaml).
+        maptypes: Annotated images per maptype (the `maptype` names in python/config/forecast.yaml).
     """
 
     revision: int = 0

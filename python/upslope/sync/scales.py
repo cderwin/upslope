@@ -1,6 +1,6 @@
-"""Color scales for gridded forecast fields: display units, colors, and the palette images are drawn with.
+"""Color scales for gridded map layers: display units, colors, and the palette tiles are drawn with.
 
-Layers name a scale in `config/models.yaml`. Values are converted from the dataset's units to the scale's
+Layers name a scale in `config/forecast.yaml`. Values are converted from the archive's units to the scale's
 before coloring, so one scale serves every model.
 """
 
@@ -10,7 +10,7 @@ from collections.abc import Callable, Sequence
 import numpy as np
 from attrs import define
 
-from upslope.models.manifest import Legend, LegendStop
+from upslope.sync.manifest import Legend, LegendStop
 
 # Palette index for pixels with no color: outside the data, or under a scale's first stop when that's see-through
 NODATA_INDEX = 255
@@ -178,32 +178,27 @@ SCALES: dict[str, Scale] = {
         ((10, "#525252"), (30, "#737373"), (50, "#969696"), (70, "#bdbdbd"), (90, "#f0f0f0")),
         transparent_below=True,
     ),
-    "reflectivity_dbz": Scale(
-        "dBZ",
-        (
-            (5, "#04e9e7"), (10, "#019ff4"), (15, "#0300f4"), (20, "#02fd02"), (25, "#01c501"), (30, "#008e00"),
-            (35, "#fdf802"), (40, "#e5bc00"), (45, "#fd9500"), (50, "#fd0000"), (55, "#d40000"), (60, "#bc0000"),
-            (65, "#f800fd"), (70, "#9854c6"), (75, "#fdfdfd"),
-        ),
-        transparent_below=True,
-    ),
 }
 
-# Dataset units (CF `units` attribute) -> display units -> conversion
+# Archive units (`upslope.archive.conversions.UNITS`) -> display units -> conversion
 CONVERSIONS: dict[tuple[str, str], Callable[[np.ndarray], np.ndarray]] = {
-    ("degree_Celsius", "°F"): lambda v: v * 9 / 5 + 32,
+    ("degC", "°F"): lambda v: v * 9 / 5 + 32,
     ("m s-1", "mph"): lambda v: v * 2.2369363,
-    ("kg m-2", "in"): lambda v: v / 25.4,  # 1 kg m-2 of water is 1 mm deep
+    ("mm", "in"): lambda v: v / 25.4,
     ("m", "in"): lambda v: v * 39.370079,
     ("m", "ft"): lambda v: v * 3.2808399,
-    ("percent", "%"): lambda v: v,
-    ("dBZ", "dBZ"): lambda v: v,
+    ("%", "%"): lambda v: v,
 }
+
+
+def conversion(units: str, display: str) -> Callable[[np.ndarray], np.ndarray] | None:
+    """How to convert values from archive units to a scale's display units; None if there's no conversion."""
+    return CONVERSIONS.get((units, display))
 
 
 def convert(values: np.ndarray, units: str, scale: Scale) -> np.ndarray:
-    """Convert values from a dataset's units to a scale's. Raises ValueError for an unknown pair."""
-    try:
-        return CONVERSIONS[(units, scale.units)](values)
-    except KeyError:
-        raise ValueError(f"can't convert {units!r} to {scale.units!r}") from None
+    """Convert values from archive units to a scale's. Raises ValueError for an unknown pair."""
+    convert_units = conversion(units, scale.units)
+    if convert_units is None:
+        raise ValueError(f"can't convert {units!r} to {scale.units!r}")
+    return convert_units(values)

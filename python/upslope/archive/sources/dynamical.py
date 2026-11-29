@@ -15,19 +15,24 @@ import numpy as np
 import xarray as xr
 from attrs import define, field
 
-from upslope.archive.config import ArchiveModel, DynamicalRunsConfig
 from upslope.archive.conversions import MissingField, UpstreamField
 from upslope.archive.grid import RegionGrid
 from upslope.archive.sources.base import FieldCache
+from upslope.archive.sources.catalog import open_dataset
+from upslope.archive.window import GridWindow, grid_window
+from upslope.config import DynamicalSourceConfig, Model, region
 from upslope.logging import get_logger, log_duration
-from upslope.models.dynamical.catalog import open_dataset
-from upslope.models.dynamical.source import CATALOG_TIMEOUT, REFERENCE_VARIABLE, GridWindow, grid_window
 
 logger = get_logger(__name__)
 
+# Present in every forecast dataset, and never missing over land: whether it has data marks a lead time as published
+REFERENCE_VARIABLE = "temperature_2m"
+# The catalog lookup is one small JSON document
+CATALOG_TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 
-def _dataset_id(model: ArchiveModel) -> str:
-    if not isinstance(model.source, DynamicalRunsConfig):
+
+def _dataset_id(model: Model) -> str:
+    if not isinstance(model.source, DynamicalSourceConfig):
         raise TypeError(f"model {model.id} isn't a dynamical.org model")
     return model.source.dataset
 
@@ -93,7 +98,7 @@ class DynamicalRunSource:
     _opening: dict[str, threading.Lock] = field(factory=dict, init=False)
     _datasets: dict[str, xr.Dataset] = field(factory=dict, init=False)
 
-    def dataset(self, model: ArchiveModel) -> xr.Dataset:
+    def dataset(self, model: Model) -> xr.Dataset:
         """The model's dataset, opened once per check."""
         dataset_id = _dataset_id(model)
         with self._lock:
@@ -110,7 +115,7 @@ class DynamicalRunSource:
                 self._datasets[dataset_id] = dataset
             return dataset
 
-    def is_complete(self, model: ArchiveModel, initialized: datetime) -> bool:
+    def is_complete(self, model: Model, initialized: datetime) -> bool:
         """Whether the reference variable has data over the region at the run's last lead time the model keeps."""
         dataset = self.dataset(model)
         init = _init_index(dataset, initialized)
@@ -120,15 +125,15 @@ class DynamicalRunSource:
         kept = [i for i, lead in enumerate(leads) if lead in set(model.lead_hours)]
         if not kept:
             raise ValueError(f"none of {model.id}'s lead times are lead times of {_dataset_id(model)}")
-        values = read_region(dataset, grid_window(dataset, model.region), REFERENCE_VARIABLE, init, kept[-1])
+        values = read_region(dataset, grid_window(dataset, region(model), REFERENCE_VARIABLE), REFERENCE_VARIABLE, init, kept[-1])
         return bool(np.isfinite(values).any())
 
-    def open_run(self, model: ArchiveModel, initialized: datetime) -> DynamicalRunReader:
+    def open_run(self, model: Model, initialized: datetime) -> DynamicalRunReader:
         dataset = self.dataset(model)
         init = _init_index(dataset, initialized)
         if init is None:
             raise MissingField(f"{_dataset_id(model)} has no run {initialized:%Y-%m-%d %HZ}")
-        return DynamicalRunReader(dataset, grid_window(dataset, model.region), init, _dataset_id(model))
+        return DynamicalRunReader(dataset, grid_window(dataset, region(model), REFERENCE_VARIABLE), init, _dataset_id(model))
 
     def end_check(self) -> None:
         with self._lock:

@@ -1,31 +1,31 @@
 # Storage migrations
 
-One-off scripts that convert the forecasts already exported to the public bucket
-when the export format changes, so the webapp never has to read two formats.
+One-off scripts that convert the map forecasts already in the public bucket
+when their format changes, so the webapp never has to read two formats.
 They're run by hand, from a laptop (they aren't in the Docker image), never
-by the exporter, so they can't slow down or stall an export check.
+by the sync, so they can't slow down or stall a sync check.
 
 ```sh
-just py-migrate m001_webp_frames --dry-run   # what would change
-just py-migrate m001_webp_frames             # asks before writing
+just py-migrate m003_pmtiles_frames --dry-run   # what would change
+just py-migrate m003_pmtiles_frames             # asks before writing
 ```
 
 `just py-migrate` loads `.env.local`, so a migration works on whichever bucket
 `PUBLIC_BUCKET_NAME` names there. Point it at MinIO (`just up`) to rehearse.
 
-## Sharing the bucket with the exporter
+## Sharing the bucket with the sync
 
-The exporter keeps running while a migration does, and rewrites the manifests
-of the runs it follows: each model's latest complete run and newer ones. It
-never writes older runs again, only deletes them past retention. So:
+The sync keeps running while a migration does, and draws each model's newest
+run (rewriting its manifest). It never writes older runs again, only deletes
+them beyond `keep_runs`. So:
 
 - By default a migration changes only runs older than the model's latest
-  complete run. The runs it skips are counted in its report; run it again a
-  few hours later, once the exporter has moved on, to finish them.
-- `--include-followed` migrates the followed runs too. Only use it with the
-  exporter stopped (`fly scale count exporter=0`, and `=1` afterwards).
-- A run's manifest is rewritten only if it's unchanged since the migration
-  read it (`If-Match` on its ETag). A run the exporter rewrote or pruned
+  run. The runs it skips are counted in its report; run it again a few hours
+  later, once the sync has moved on, to finish them.
+- `--include-followed` migrates the latest runs too. Only use it with the
+  sync stopped (`fly scale count sync=0`, and `=1` afterwards).
+- A run's manifest is rewritten (or its files deleted) only if it's unchanged
+  since the migration read it (its ETag). A run the sync rewrote or pruned
   meanwhile is left alone and counted as changed; rerun to finish it.
 - New files are uploaded before the manifest that lists them, and old ones
   deleted only after it's written, so a listed file is never missing.
@@ -36,25 +36,22 @@ Every migration skips what it has already done, so it's safe to rerun.
 
 | Migration | Ships with | What it does |
 | --- | --- | --- |
-| `m001_webp_frames` | Lossless WebP frames | Converts every PNG frame to a lossless WebP with the same pixels |
-| `m002_int16_values` | int16 values on the model's grid | `strip` removes the old PNG value images; `backfill` recomputes values from dynamical.org |
+| `m003_pmtiles_frames` | Map frames as PMTiles, drawn by the sync | Deletes the exporter's old-format runs and files, and its status files |
 
-### Running m002
+### Running m003
 
-The new exporter can't read a manifest that still lists old PNG value images,
-so the runs it follows are converted while it's stopped:
+The sync draws each model's newest run in the new format as it starts, and the
+webapp reads only that format, so older runs just don't show until they're
+replaced. After deploying:
 
-1. Stop the exporter: `fly scale count exporter=0`.
-2. Merge the PR (this deploys the server and webapp); check the exporter stays at zero machines.
-3. `just py-migrate m002_int16_values strip --include-followed` (minutes, no
-   upstream reads). The webapp then never sees the old format; runs show no
-   values until they're backfilled.
-4. `just py-migrate m002_int16_values backfill --include-followed --followed-only`:
-   values for the runs the exporter will carry on with, from dynamical.org.
-5. Start the exporter: `fly scale count exporter=1`.
-6. `just py-migrate m002_int16_values backfill` for the older runs, with the
-   exporter running (hours; stop and rerun at will). Frames dynamical.org no
-   longer serves are reported and keep showing, without values.
+1. Wait for the sync's first check to draw every model (`/fx/status` shows
+   each model's latest run; its `sync` field shows the check).
+2. `just py-migrate m003_pmtiles_frames --dry-run`, then without `--dry-run`.
+   It deletes old-format runs older than each model's latest, the exporter's
+   files beside redrawn runs, `in-progress.json`, `forecasts/export-status.json`
+   and `archive/status.json`.
+3. Rerun it if it reports latest runs it skipped (a model the sync hadn't
+   redrawn yet).
 
 Delete a migration once it has run against production; `common.py` stays for
 the next one.

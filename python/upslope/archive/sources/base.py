@@ -4,7 +4,7 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Protocol
 
-from upslope.archive.config import ArchiveModel
+from upslope.config import Model
 from upslope.archive.conversions import UpstreamField
 from upslope.archive.grid import RegionGrid
 
@@ -39,11 +39,11 @@ class ArchiveSource(Protocol):
     newly published runs.
     """
 
-    def is_complete(self, model: ArchiveModel, initialized: datetime) -> bool:
+    def is_complete(self, model: Model, initialized: datetime) -> bool:
         """Whether a run is fully published upstream."""
         ...
 
-    def open_run(self, model: ArchiveModel, initialized: datetime) -> RunReader:
+    def open_run(self, model: Model, initialized: datetime) -> RunReader:
         """A reader for one run."""
         ...
 
