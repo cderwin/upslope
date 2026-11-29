@@ -1,45 +1,21 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
+import { ready } from './tiles'
 import type { ForecastLayer } from './types'
 
 /**
- * Frame selection, looping playback and preloading for one forecast layer.
+ * Frame selection and looping playback for one forecast layer.
  *
- * Frames are preloaded when the layer changes; playback skips frames that are
- * not decoded yet rather than stalling on them.
+ * The map prefetches every frame's tiles in view (see `tiles.ts`); playback skips frames whose tiles aren't
+ * there yet rather than stalling on them.
  */
 export function usePlayback(layer: Ref<ForecastLayer | undefined>, intervalMs: Readonly<Ref<number>>) {
   const index = ref(0)
   const playing = ref(false)
-  const loaded = ref(new Set<number>())
-  const failed = ref(new Set<number>())
 
   const frames = computed(() => layer.value?.frames ?? [])
   const frame = computed(() => frames.value[index.value])
-  const url = computed(() => frame.value?.url)
   const loadProgress = computed(() =>
-    frames.value.length ? (loaded.value.size + failed.value.size) / frames.value.length : 1,
-  )
-
-  let generation = 0
-  watch(
-    frames,
-    (next) => {
-      const current = ++generation
-      loaded.value = new Set()
-      failed.value = new Set()
-      next.forEach((f, i) => {
-        const image = new Image()
-        // Frames come from another origin (the public bucket) and MapLibre fetches them with CORS. Preload them
-        // the same way, or the browser may cache a copy without CORS headers that MapLibre can't then use.
-        image.crossOrigin = 'anonymous'
-        image.src = f.url
-        image
-          .decode()
-          .then(() => current === generation && (loaded.value = new Set(loaded.value).add(i)))
-          .catch(() => current === generation && (failed.value = new Set(failed.value).add(i)))
-      })
-    },
-    { immediate: true },
+    frames.value.length ? frames.value.filter((f) => ready.has(f.url)).length / frames.value.length : 1,
   )
 
   /** Select the frame whose hour is closest to `hour`. */
@@ -56,12 +32,12 @@ export function usePlayback(layer: Ref<ForecastLayer | undefined>, intervalMs: R
     if (count) index.value = (index.value + delta + count) % count
   }
 
-  /** Advance to the next loaded frame, if any is loaded. */
+  /** Advance to the next frame whose tiles are ready, if any is. */
   function advance() {
     const count = frames.value.length
     for (let offset = 1; offset <= count; offset++) {
       const next = (index.value + offset) % count
-      if (loaded.value.has(next)) {
+      if (ready.has(frames.value[next].url)) {
         index.value = next
         return
       }
@@ -76,5 +52,5 @@ export function usePlayback(layer: Ref<ForecastLayer | undefined>, intervalMs: R
   })
   onScopeDispose(() => clearInterval(timer))
 
-  return { index, frames, frame, url, playing, loadProgress, seekHour, step }
+  return { index, frames, frame, playing, loadProgress, seekHour, step }
 }

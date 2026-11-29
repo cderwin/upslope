@@ -4,7 +4,7 @@ import { useTheme } from './useTheme'
 /**
  * Chart colors, read at runtime from the design tokens (src/styles/tokens.css), so charts follow the theme. Tokens
  * are OKLCH, which ECharts' and MapLibre's own color parsing doesn't understand; `toColor` hands them an rgb() the
- * browser converted. Map colormaps aren't here: the exporter draws them (python/upslope/models/dynamical/scales.py)
+ * browser converted. Map colormaps aren't here: the sync draws them (python/upslope/sync/scales.py)
  * and manifests carry their legends.
  */
 

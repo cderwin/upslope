@@ -6,13 +6,11 @@ import MapControls from '@/forecast/components/MapControls.vue'
 import MapLegend from '@/forecast/components/MapLegend.vue'
 import {
   FORECAST_BASE_URL,
-  IN_PROGRESS,
   dataBaseUrl,
   fetchRunManifest,
   fetchStatus,
   runLayers,
   runParam,
-  runLabel,
   runPathFromParam,
   selectRun,
 } from '@/forecast/api'
@@ -41,8 +39,6 @@ const PointForecastDialog = defineAsyncComponent(() => import('@/pointForecast/c
 const props = defineProps<{ model?: string; layer?: string }>()
 
 const DEFAULT_OPACITY = 0.7
-/** How often a preview of the in-progress run looks for new frames. */
-const PREVIEW_REFRESH_MS = 3 * 60_000
 
 const route = useRoute()
 const router = useRouter()
@@ -53,9 +49,8 @@ const status = ref<ForecastStatus | null>(null)
 const modelLayers = ref<Record<string, ForecastLayer[]>>({})
 const error = ref('')
 
-/** `?run=`: a run other than the latest, e.g. `2026-10-29T00Z`, or `in-progress` to preview the newest run. */
+/** `?run=`: a run other than the latest, e.g. `2026-10-29T00Z`. */
 const runQuery = computed(() => (typeof route.query.run === 'string' ? route.query.run : undefined))
-const previewing = computed(() => runQuery.value === IN_PROGRESS)
 const runPath = computed(() => (runQuery.value === undefined ? null : runPathFromParam(runQuery.value)))
 
 const choices = computed<Choices | null>(() => {
@@ -82,28 +77,18 @@ watch(selectedLayer, (next) => next && (layer.value = next), { immediate: true }
 /** Why nothing can be shown, once the status has loaded. */
 const noForecast = computed(() => {
   if (!status.value || selection.value) return ''
-  if (runPath.value === IN_PROGRESS) return 'No model run is in progress with any frames yet.'
-  if (runPath.value !== null) return `No forecast is available for the ${runQuery.value} run. Runs are kept for a week.`
-  return 'No forecast has been exported yet.'
+  if (runPath.value !== null) return `No forecast is available for the ${runQuery.value} run. Runs are kept for two days.`
+  return 'No forecast has been drawn yet.'
 })
 /** Retained runs, when `?run=` names one that isn't available. */
 const availableRuns = computed<RunRef[]>(() =>
-  noForecast.value && runPath.value !== null && runPath.value !== IN_PROGRESS
+  noForecast.value && runPath.value !== null
     ? (status.value?.models ?? []).flatMap((model) => model.runs)
     : [],
 )
 const problem = computed(() => error.value || noForecast.value)
 
-/** The banner for a preview: which run, and how far along. */
-const previewLabel = computed(() => {
-  const current = layer.value
-  if (!previewing.value || !current) return ''
-  const total = current.hours.length
-  const done = current.frames.length
-  return `Previewing the ${runLabel(current.initialized)} run${done < total ? `, still coming in (${done} of ${total} frames of this layer)` : ''}.`
-})
-
-const { index, frames, frame, url, playing, loadProgress, seekHour, step } = usePlayback(
+const { index, frames, frame, playing, loadProgress, seekHour, step } = usePlayback(
   layer,
   computed(() => settings.frameIntervalMs),
 )
@@ -251,17 +236,6 @@ async function load() {
 
 watch(runQuery, () => void load())
 
-// A preview picks up new frames as the run comes in.
-let previewTimer: number | undefined
-watch(
-  previewing,
-  (on) => {
-    window.clearInterval(previewTimer)
-    if (on) previewTimer = window.setInterval(() => void load(), PREVIEW_REFRESH_MS)
-  },
-  { immediate: true },
-)
-
 // --- the point forecast, open while the URL has ?point=lat,lon (so it can be shared, and Back closes it)
 
 const forecastPoint = computed(() => pointFromParam(route.query.point))
@@ -315,7 +289,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  window.clearInterval(previewTimer)
   window.removeEventListener('keydown', onKeydown)
   abort.abort()
 })
@@ -343,13 +316,6 @@ onBeforeUnmount(() => {
           <a href="#" @click.prevent="showLatest">Show the latest run</a>
         </div>
         <div v-if="status" class="small mt-1">
-          <RouterLink
-            v-if="!previewing && status.models.some((model) => model.in_progress)"
-            :to="{ query: { ...route.query, run: IN_PROGRESS } }"
-          >
-            Preview the run in progress
-          </RouterLink>
-          <span v-if="!previewing && status.models.some((model) => model.in_progress)"> · </span>
           <a href="#" @click.prevent="openRunStatus">Model run status</a>
         </div>
         <small v-else>
@@ -358,20 +324,15 @@ onBeforeUnmount(() => {
         </small>
       </div>
     </div>
-    <template v-else-if="layer && url && selection">
-      <div v-if="previewing" class="run-banner alert alert-info py-1 px-2 mb-0 small shadow-sm">
-        {{ previewLabel }}
-        <a href="#" class="alert-link" @click.prevent="showLatest">Show the latest complete run</a>
-      </div>
-      <div v-else-if="!layer.latest" class="run-banner alert alert-warning py-1 px-2 mb-0 small shadow-sm">
-        Showing {{ layer.inProgress ? 'a run that is still coming in' : 'an older model run' }}.
+    <template v-else-if="layer && frame && selection">
+      <div v-if="!layer.latest" class="run-banner alert alert-warning py-1 px-2 mb-0 small shadow-sm">
+        Showing an older model run.
         <a href="#" class="alert-link" @click.prevent="showLatest">Show the latest</a>
       </div>
       <ForecastMap
         :map-key="mapKey"
         :layer="layer"
-        :url="url"
-        :values-url="frame?.valuesUrl ?? null"
+        :frame-index="index"
         :opacity="opacity"
         :terrain="terrain"
         :pin="forecastPoint"

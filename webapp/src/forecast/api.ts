@@ -47,15 +47,12 @@ export function fetchRunManifest(base: string, model: string, run: RunRef, signa
   return getJson<RunManifest>(dataUrl(base, `${model}/${run.path}/manifest.json`), `the ${model} ${run.path} manifest`, signal)
 }
 
-// --- the ?run= URL parameter: a run's initialization time (`2026-10-29T00Z`), or `in-progress`
-
-export const IN_PROGRESS = 'in-progress'
+// --- the ?run= URL parameter: a run's initialization time (`2026-10-29T00Z`)
 
 const RUN_PARAM = /^(\d{4})-(\d{2})-(\d{2})T(\d{2})(?::?(\d{2}))?Z?$/
 
-/** Which run a `?run=` value asks for: a run folder (`2026/10/29/0000Z`), `in-progress`, or null if neither. */
+/** Which run a `?run=` value asks for: a run folder (`2026/10/29/0000Z`), or null if it isn't one. */
 export function runPathFromParam(value: string): string | null {
-  if (value === IN_PROGRESS) return IN_PROGRESS
   const match = RUN_PARAM.exec(value)
   if (!match) return null
   const [, year, month, day, hour, minute = '00'] = match
@@ -70,18 +67,17 @@ export function runParam(run: RunRef): string {
   return `${year}-${month}-${day}T${hour}${minute === '00' ? '' : `:${minute}`}Z`
 }
 
-/** The run of `model` to show: the one `runPath` names (or `in-progress`), else the latest. Null if there's none. */
+/** The run of `model` to show: the one `runPath` names, else the latest. Null if there's none. */
 export function selectRun(model: ModelStatus, runPath: string | null): RunRef | null {
   if (runPath === null) return model.latest
-  if (runPath === IN_PROGRESS) return model.in_progress
   return model.runs.find((run) => run.path === runPath) ?? null
 }
 
-/** Map-ready layers of a run, with frame URLs under `base` (see `dataBaseUrl`); layers with no frames yet are left out. */
+/** Map-ready layers of a run, with frame URLs under `base` (see `dataBaseUrl`); layers without frames are left out. */
 export function runLayers(base: string, manifest: RunManifest, run: RunRef, model: ModelStatus): ForecastLayer[] {
   const layers: ForecastLayer[] = []
   for (const layer of manifest.layers) {
-    if (!layer.dimensions || !layer.coordinates || !layer.frames.length) continue
+    if (!layer.frames.length) continue
     layers.push({
       model: manifest.model,
       modelName: manifest.name,
@@ -89,22 +85,21 @@ export function runLayers(base: string, manifest: RunManifest, run: RunRef, mode
       name: layer.name,
       initialized: manifest.initialized,
       latest: model.latest?.path === run.path,
-      inProgress: model.in_progress?.path === run.path,
-      dimensions: layer.dimensions,
-      coordinates: layer.coordinates,
-      extent: layer.extent ?? null,
+      bounds: layer.bounds,
+      minzoom: layer.minzoom,
+      maxzoom: layer.maxzoom,
+      extent: layer.extent,
       frames: layer.frames
         .map((frame) => ({
           hour: frame.hour,
-          url: dataUrl(base, `${manifest.model}/${run.path}/${frame.path}`),
+          url: dataUrl(base, `${manifest.model}/${run.path}/${frame.tiles}`),
           valuesUrl: frame.values ? dataUrl(base, `${manifest.model}/${run.path}/${frame.values}`) : null,
         }))
         .sort((a, b) => a.hour - b.hour),
       hours: layer.hours,
       maptype: layer.maptype,
-      legend: layer.legend ?? null,
-      values: layer.values ?? null,
-      lookupUrl: layer.values?.lookup ? dataUrl(base, `${manifest.model}/${run.path}/${layer.values.lookup}`) : null,
+      legend: layer.legend,
+      values: layer.values,
       attribution: manifest.attribution ?? null,
     })
   }

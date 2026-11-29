@@ -11,43 +11,45 @@ export interface RunRef {
   path: string
 }
 
-export type LayerState = 'complete' | 'waiting' | 'stalled' | 'error'
-
-/** How far a layer of the in-progress run has got (python `LayerStatus`). */
-export interface LayerStatus {
-  id: string
-  name: string
-  /** `waiting` for the next hour; `stalled` if none has arrived for a while; `error` if the last try failed. */
-  state: LayerState
-  /** Newest hour exported, or null before the first. */
-  available_hour: number | null
-  last_hour: number
-  progressed_at: string | null
-  error: string | null
-}
-
-/** The newest run that has started publishing (python `InProgressStatus`). */
-export interface InProgressStatus {
-  initialized: string
-  path: string
-  /** When the server last checked it for new hours. */
-  checked_at: string
-  complete: boolean
-  layers: LayerStatus[]
-}
-
 /** python `ModelStatus`. */
 export interface ModelStatus {
   id: string
   name: string
-  /** Ids of the variables the model is configured with. */
+  /** Ids of the layers (variables) the model's map shows. */
   layers: string[]
-  /** Newest complete run, if any has been exported. */
+  /** Newest run drawn, if any. */
   latest: RunRef | null
-  /** Newest run that has started, and how far it has got. */
-  in_progress: InProgressStatus | null
-  /** Retained runs with a manifest, newest first. */
+  /** Kept runs with a manifest, newest first. */
   runs: RunRef[]
+}
+
+/** What the sync's last check did for one model (python `ModelSyncStatus`). */
+export interface ModelSyncStatus {
+  id: string
+  /** `skipped`: it can't sync now (still busy, or no annotations are published). */
+  state: 'ok' | 'skipped' | 'failed'
+  /** Runs archived in the check, e.g. `2026-11-08 00Z`. */
+  archived: string[]
+  /** The run whose map was drawn in the check, if any. */
+  drawn: string | null
+  frames: number
+  error: string | null
+  warnings: string[]
+  seconds: number
+}
+
+/** The sync's health (python `SyncStatus`). */
+export interface SyncStatus {
+  state: 'running' | 'ok' | 'failed'
+  check: number
+  started_at: string
+  overdue_after: string
+  finished_at: string | null
+  next_check_at: string | null
+  last_success_at: string | null
+  consecutive_failures: number
+  error: string | null
+  models: ModelSyncStatus[]
 }
 
 /** Something layers show, whichever model they come from (python `VariableConfig`). */
@@ -68,6 +70,10 @@ export interface ForecastStatus {
   default_model: string | null
   /** Base URL of the forecast files (manifests and frames) in the public bucket. */
   data_url: string
+  /** The sync's last check; null before its first. */
+  sync: SyncStatus | null
+  /** The sync should have checked again by now: it's stuck or down. */
+  sync_overdue: boolean
 }
 
 /** python `Frame`. */
@@ -75,10 +81,10 @@ export interface RunFrame {
   hour: number
   /** Valid time (ISO 8601, UTC). */
   valid: string
-  /** Relative to the run's folder. */
-  path: string
-  /** The frame's value file, relative to the run's folder (see `ValueEncoding`); absent or null without one. */
-  values?: string | null
+  /** The frame's tiles (a PMTiles archive), relative to the run's folder. */
+  tiles: string
+  /** Its value tiles (see `ValueEncoding`), relative to the run's folder; null without numbers. */
+  values: string | null
 }
 
 /** One color of a layer's scale (python `LegendStop`). */
@@ -102,16 +108,13 @@ export interface Legend {
 }
 
 /**
- * How a layer's value files store numbers (python `ValueEncoding`): int16 GeoTIFFs on the model's grid, where
- * code `n` is no data when -32768, else the value `n * scale + offset`. The layer's lookup file maps display
- * pixels to positions on that grid, sampled every `lookup_step` pixels.
+ * How a layer's value tiles store numbers (python `ValueEncoding`): lossless WebP tiles at the layer's `maxzoom`,
+ * where a pixel with alpha 0 has no data and otherwise holds `n = red * 256 + green`, the value
+ * `(n - 32768) * scale + offset`.
  */
 export interface ValueEncoding {
   scale: number
   offset: number
-  /** The lookup file's path, relative to the run's folder. */
-  lookup: string
-  lookup_step: number
 }
 
 /** python `RunLayer`. */
@@ -121,17 +124,18 @@ export interface RunLayer {
   /** Annotation maptype (UW WRF only); frames without one can't be promoted for annotation. */
   maptype: string | null
   fingerprint: string
-  /** Every hour the layer is published for, exported or not. */
+  /** Every hour the layer has. */
   hours: number[]
-  /** `[width, height]` in pixels; null until a frame exists. */
-  dimensions: [number, number] | null
-  /** Image corners: top-left, top-right, bottom-right, bottom-left (MapLibre order). */
-  coordinates: [LngLat, LngLat, LngLat, LngLat] | null
+  /** `[west, south, east, north]` of its tiles, in degrees. */
+  bounds: [number, number, number, number]
+  minzoom: number
+  /** The deepest zoom its tiles have; the map stretches them beyond it. */
+  maxzoom: number
+  /** Outline of the frames' data (the source grid's edges), clockwise from the top-left. */
+  extent: LngLat[]
   frames: RunFrame[]
-  legend?: Legend | null
-  values?: ValueEncoding | null
-  /** Outline of the frames' data (the source grid's edges), clockwise from the top-left; absent in older manifests. */
-  extent?: LngLat[] | null
+  legend: Legend | null
+  values: ValueEncoding | null
 }
 
 /** A run's `manifest.json` (python `RunManifest`). */
@@ -150,9 +154,9 @@ export interface RunManifest {
 
 export interface ForecastFrame {
   hour: number
-  /** Absolute or root-relative URL of the image. */
+  /** URL of the frame's tiles (a PMTiles archive). */
   url: string
-  /** URL of the frame's value file, if the layer has numbers to show under the cursor. */
+  /** URL of the frame's value tiles, if the layer has numbers to show under the cursor. */
   valuesUrl: string | null
 }
 
@@ -166,26 +170,22 @@ export interface ForecastLayer {
   name: string
   /** Model run initialization time (ISO 8601, UTC). */
   initialized: string
-  /** Whether the run is the model's latest complete run. */
+  /** Whether the run is the model's latest. */
   latest: boolean
-  /** Whether the run is the model's in-progress run (which may also be complete). */
-  inProgress: boolean
-  /** `[width, height]` in pixels. */
-  dimensions: [number, number]
-  /** Image corners: top-left, top-right, bottom-right, bottom-left (MapLibre order). */
-  coordinates: [LngLat, LngLat, LngLat, LngLat]
-  /** Outline of the frames' data, without the nodata around them; null if the manifest predates it. */
-  extent: LngLat[] | null
+  /** `[west, south, east, north]` of its tiles, in degrees. */
+  bounds: [number, number, number, number]
+  minzoom: number
+  maxzoom: number
+  /** Outline of the frames' data (the source grid's edges). */
+  extent: LngLat[]
   /** Sorted by hour. */
   frames: ForecastFrame[]
-  /** Hours the layer is published for; more than `frames` while a run is incomplete. */
+  /** Hours the layer has. */
   hours: number[]
   /** Annotation maptype (UW WRF only). */
   maptype: string | null
   legend: Legend | null
-  /** Encoding of the frames' value files, if they have them. */
+  /** Encoding of the frames' value tiles, if they have them. */
   values: ValueEncoding | null
-  /** URL of the layer's lookup file (see `ValueEncoding`), if its frames have values. */
-  lookupUrl: string | null
   attribution: string | null
 }

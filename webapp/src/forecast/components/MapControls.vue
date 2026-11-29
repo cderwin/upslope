@@ -61,13 +61,8 @@ const validLabel = computed(() => {
   return validFormat.format(new Date(start + hour * 3_600_000))
 })
 
-/** A run still publishing: only some of its frames can be shown. */
-const partial = computed(() => props.hours.length < props.layer.hours.length)
-
-/** `41 frames`, or `12 of 41 frames` while a run is still publishing. */
-const framesLabel = computed(() =>
-  partial.value ? `${props.hours.length} of ${props.layer.hours.length} frames` : `${props.hours.length} frames`,
-)
+/** `41 frames` */
+const framesLabel = computed(() => `${props.hours.length} frames`)
 </script>
 
 <template>
@@ -176,9 +171,7 @@ const framesLabel = computed(() =>
         <div class="small d-flex flex-wrap align-items-center column-gap-1">
           <span class="fw-semibold">{{ validLabel }}</span>
           <span v-if="offsetLabel" class="text-body-secondary tnum">{{ offsetLabel }}</span>
-          <span v-if="layer.inProgress && !layer.latest" class="badge text-bg-info">in progress</span>
-          <span v-else-if="!layer.latest" class="badge text-bg-warning">not the latest</span>
-          <span v-if="partial" class="text-body-secondary">· {{ framesLabel }}</span>
+          <span v-if="!layer.latest" class="badge text-bg-warning">not the latest</span>
         </div>
         <div class="d-flex align-items-center gap-2">
           <PlaybackButtons v-model:playing="playing" @step="(delta) => emit('step', delta)" />
