@@ -2,8 +2,8 @@
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { displayPosition, formatValue, loadLookup, loadValues, valueAt } from '@/forecast/frameValues'
-import { preloadGeotiff } from '@/forecast/valueDecoder'
+import { formatValue } from '@/forecast/frameValues'
+import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
 import { token } from '@/theme/charts'
 
@@ -11,10 +11,8 @@ const props = defineProps<{
   /** MapTiler API key, for the basemap and terrain. */
   mapKey: string
   layer: ForecastLayer
-  /** Current frame URL. */
-  url: string
-  /** Current frame's value file, for the value under the cursor; null for layers without numbers. */
-  valuesUrl: string | null
+  /** The frame shown: an index into `layer.frames`. */
+  frameIndex: number
   /** 0–1 */
   opacity: number
   /** Drape everything over 3D terrain; the viewer tilts the camera themselves (ctrl-drag). */
@@ -28,8 +26,8 @@ defineSlots<{
   'point-menu'(props: { lngLat: LngLat; value: string | null; close: () => void }): unknown
 }>()
 
-const SOURCE_ID = 'forecast'
-const LAYER_ID = 'forecast-raster'
+// Frames kept as map layers: the one shown and the next few, so playback flips between layers that have drawn
+const LIVE_FRAMES = 3
 const EXTENT_SOURCE_ID = 'forecast-extent'
 const EXTENT_LAYER_ID = 'forecast-extent-line'
 // Burnt orange (--up-map-extent): stands out on the satellite basemap and on the forecast's own colors without
@@ -46,14 +44,13 @@ const container = ref<HTMLDivElement | null>(null)
 let map: maplibregl.Map | undefined
 
 function bounds(layer: ForecastLayer): maplibregl.LngLatBounds {
-  const result = new maplibregl.LngLatBounds()
-  for (const corner of layer.coordinates) result.extend(corner)
-  return result
+  const [west, south, east, north] = layer.bounds
+  return new maplibregl.LngLatBounds([west, south], [east, north])
 }
 
-/** The outline of the layer's data, closed: its source grid's edges, or (in older manifests) the image's corners. */
+/** The outline of the layer's data, closed: its source grid's edges. */
 function extent(layer: ForecastLayer) {
-  const points = layer.extent?.length ? layer.extent : layer.coordinates
+  const points = layer.extent
   const ring = [...points, points[0]]
   return { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ring } }
 }
@@ -70,27 +67,88 @@ function applyTerrain(enabled: boolean) {
   if (enabled) map.setSky({})
 }
 
+// --- the frames: a raster layer per frame, for the one shown and the next few
+
+/** Bumped when the layer changes, so frame layers of the last one get ids of their own. */
+let frameGeneration = 0
+/** Frame index -> its map layer (and source) id, for the frames on the map. */
+const live = new Map<number, string>()
+
+function firstSymbolId(): string | undefined {
+  return map?.getStyle()?.layers?.find((layer) => layer.type === 'symbol')?.id
+}
+
+function removeFrames() {
+  for (const id of live.values()) {
+    if (map?.getLayer(id)) map.removeLayer(id)
+    if (map?.getSource(id)) map.removeSource(id)
+  }
+  live.clear()
+}
+
+/** Put the shown frame and the next few on the map, drop the rest, and show only the current one. */
+function syncFrames() {
+  if (!map || !map.getSource(EXTENT_SOURCE_ID)) return
+  const { layer, frameIndex } = props
+  const count = layer.frames.length
+  const wanted = new Set(Array.from({ length: Math.min(LIVE_FRAMES, count) }, (_, k) => (frameIndex + k) % count))
+  for (const [index, id] of live) {
+    if (wanted.has(index)) continue
+    if (map.getLayer(id)) map.removeLayer(id)
+    if (map.getSource(id)) map.removeSource(id)
+    live.delete(index)
+  }
+  for (const index of wanted) {
+    if (live.has(index)) continue
+    const id = `forecast-${frameGeneration}-${index}`
+    map.addSource(id, {
+      type: 'raster',
+      tiles: [tileTemplate(layer.frames[index].url)],
+      tileSize: TILE_SIZE,
+      minzoom: layer.minzoom,
+      maxzoom: layer.maxzoom,
+      bounds: layer.bounds,
+    })
+    map.addLayer(
+      {
+        id,
+        type: 'raster',
+        source: id,
+        paint: {
+          'raster-opacity': 0,
+          'raster-fade-duration': 0,
+          'raster-opacity-transition': { duration: 0 },
+          // UW WRF's pictures keep their pixels; gridded fields are smooth beyond their deepest tiles
+          'raster-resampling': layer.maptype ? 'nearest' : 'linear',
+        },
+      },
+      // beneath the data's outline (and so the basemap's labels)
+      EXTENT_LAYER_ID,
+    )
+    live.set(index, id)
+  }
+  for (const [index, id] of live) map.setPaintProperty(id, 'raster-opacity', index === frameIndex ? props.opacity : 0)
+}
+
+/** Fetch every frame's tiles in view, once the frame shown has drawn (see `tiles.ts`). */
+let prefetchPending = true
+
+function prefetchWhenIdle() {
+  if (!map || !prefetchPending) return
+  prefetchPending = false
+  prefetch(
+    props.layer.frames.map((frame) => frame.url),
+    props.frameIndex,
+    tilesInView(map, props.layer),
+  )
+}
+
 /** (Re)add the overlay; a style change drops every source and layer. */
 function addForecastLayer() {
-  if (!map || map.getSource(SOURCE_ID)) return
+  if (!map || map.getSource(EXTENT_SOURCE_ID)) return
   applyTerrain(props.terrain)
-  map.addSource(SOURCE_ID, { type: 'image', url: props.url, coordinates: props.layer.coordinates })
-  // Draw beneath the first label layer so place names stay readable over the forecast.
-  const firstSymbol = map.getStyle()?.layers?.find((layer) => layer.type === 'symbol')?.id
-  map.addLayer(
-    {
-      id: LAYER_ID,
-      type: 'raster',
-      source: SOURCE_ID,
-      paint: {
-        'raster-opacity': props.opacity,
-        'raster-fade-duration': 0,
-        'raster-resampling': 'nearest',
-      },
-    },
-    firstSymbol,
-  )
   map.addSource(EXTENT_SOURCE_ID, { type: 'geojson', data: extent(props.layer) })
+  // Draw beneath the first label layer so place names stay readable over the forecast.
   map.addLayer(
     {
       id: EXTENT_LAYER_ID,
@@ -98,15 +156,14 @@ function addForecastLayer() {
       source: EXTENT_SOURCE_ID,
       paint: { 'line-color': token(EXTENT_TOKEN), 'line-width': 2, 'line-opacity': 0.9 },
     },
-    firstSymbol,
+    firstSymbolId(),
   )
+  live.clear()
+  syncFrames()
+  prefetchPending = true
 }
 
-function source(): maplibregl.ImageSource | undefined {
-  return map?.getSource<maplibregl.ImageSource>(SOURCE_ID)
-}
-
-// --- the value under the cursor (layers with value files only)
+// --- the value under the cursor (layers with value tiles only)
 
 /** Where the cursor is, in map and screen coordinates. */
 let pointer: { lngLat: LngLat; x: number; y: number } | null = null
@@ -114,13 +171,14 @@ const hover = ref<{ x: number; y: number; text: string } | null>(null)
 let hoverRequest = 0
 
 /** The current frame's value at a point, e.g. `Temperature: 28 °F`; null for layers without values or outside the
- * data. A frame's value file loads on first use. */
+ * data. The value tile under the point loads on first use. */
 async function valueText(lngLat: LngLat): Promise<string | null> {
-  const { layer, valuesUrl } = props
-  const position = valuesUrl && layer.values && layer.lookupUrl ? displayPosition(layer, lngLat) : null
-  if (!valuesUrl || !layer.values || !layer.lookupUrl || !position) return null
-  const [lookup, values] = await Promise.all([loadLookup(layer.lookupUrl), loadValues(valuesUrl)])
-  const value = valueAt(lookup, values, layer.values, position)
+  const { layer } = props
+  const valuesUrl = layer.frames[props.frameIndex]?.valuesUrl
+  const [west, south, east, north] = layer.bounds
+  const [lon, lat] = lngLat
+  if (!valuesUrl || !layer.values || lon < west || lon > east || lat < south || lat > north) return null
+  const value = await valueAt(layer, valuesUrl, layer.values, lngLat)
   return value === null ? null : `${layer.name}: ${formatValue(value, layer.legend)}`
 }
 
@@ -138,13 +196,8 @@ async function updateHover() {
     hover.value = text === null ? null : { x: at.x, y: at.y, text }
   } catch (e) {
     if (request === hoverRequest) hover.value = null
-    console.error('[ForecastMap] value file', e)
+    console.error('[ForecastMap] value tile', e)
   }
-}
-
-/** Fetch a layer's lookup as it's shown, so the first hover only waits for the frame's values. */
-function preloadLookup(layer: ForecastLayer) {
-  if (layer.lookupUrl) loadLookup(layer.lookupUrl).catch((e) => console.error('[ForecastMap] lookup file', e))
 }
 
 function onPointer(event: maplibregl.MapMouseEvent) {
@@ -174,7 +227,7 @@ function onClick(event: maplibregl.MapMouseEvent) {
     .then((text) => {
       if (request === menuRequest && menu.value) menu.value.value = text
     })
-    .catch((e) => console.error('[ForecastMap] value file', e))
+    .catch((e) => console.error('[ForecastMap] value tile', e))
   // Keyboard users land on the menu's first item.
   void nextTick(() => menuElement.value?.querySelector<HTMLElement>('button, a')?.focus({ preventScroll: true }))
 }
@@ -247,8 +300,7 @@ function updateMarker(at: LngLat | null) {
 watch(pinAt, (at) => updateMarker(at))
 
 onMounted(() => {
-  preloadGeotiff()
-  preloadLookup(props.layer)
+  registerProtocol()
   map = new maplibregl.Map({
     container: container.value!,
     // MapLibre's default projection is flat Web Mercator, which the frames are registered in.
@@ -259,6 +311,8 @@ onMounted(() => {
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
   map.addControl(new maplibregl.ScaleControl(), 'bottom-right')
   map.on('style.load', addForecastLayer)
+  map.on('idle', prefetchWhenIdle)
+  map.on('moveend', () => (prefetchPending = true))
   map.on('error', (event) => console.error('[ForecastMap]', event.error))
   map.on('mousemove', onPointer)
   map.on('click', onClick)
@@ -282,23 +336,28 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => [props.layer, props.url] as const,
-  ([layer, url], [previousLayer]) => {
-    source()?.updateImage({ url, coordinates: layer.coordinates })
-    if (layer !== previousLayer) {
-      preloadLookup(layer)
-      map?.getSource<maplibregl.GeoJSONSource>(EXTENT_SOURCE_ID)?.setData(extent(layer))
-      // Keep the view when flipping between models and variables over the same spot; refit only when the
-      // new layer doesn't cover where the viewer is looking (a smaller domain, say).
-      const next = bounds(layer)
-      if (map && !next.contains(map.getCenter())) map.fitBounds(next, { padding: 40 })
-    }
+  () => props.layer,
+  (layer) => {
+    frameGeneration++
+    removeFrames()
+    syncFrames()
+    prefetchPending = true
+    map?.getSource<maplibregl.GeoJSONSource>(EXTENT_SOURCE_ID)?.setData(extent(layer))
+    // Keep the view when flipping between models and variables over the same spot; refit only when the new layer
+    // doesn't cover where the viewer is looking (a smaller domain, say).
+    const next = bounds(layer)
+    if (map && !next.contains(map.getCenter())) map.fitBounds(next, { padding: 40 })
   },
+)
+
+watch(
+  () => props.frameIndex,
+  () => syncFrames(),
 )
 
 // playback and layer changes update the value under a still cursor, and in an open menu
 watch(
-  () => [props.valuesUrl, props.layer] as const,
+  () => [props.frameIndex, props.layer] as const,
   () => {
     void updateHover()
     const at = menu.value
@@ -308,14 +367,14 @@ watch(
       .then((text) => {
         if (request === menuRequest && menu.value) menu.value.value = text
       })
-      .catch((e) => console.error('[ForecastMap] value file', e))
+      .catch((e) => console.error('[ForecastMap] value tile', e))
   },
 )
 
 watch(
   () => props.terrain,
   (enabled) => {
-    if (!map?.getSource(SOURCE_ID)) return // style.load hasn't run yet; it applies terrain itself
+    if (!map?.getSource(EXTENT_SOURCE_ID)) return // style.load hasn't run yet; it applies terrain itself
     // The camera stays where the viewer put it: only they tilt it, with ctrl-drag.
     applyTerrain(enabled)
   },
@@ -323,9 +382,7 @@ watch(
 
 watch(
   () => props.opacity,
-  (opacity) => {
-    if (map?.getLayer(LAYER_ID)) map.setPaintProperty(LAYER_ID, 'raster-opacity', opacity)
-  },
+  () => syncFrames(),
 )
 </script>
 

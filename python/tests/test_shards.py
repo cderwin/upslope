@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from tests.test_point import RUN, VARIABLES, grid, model
-from upslope.archive.config import ChunkShape, ShardShape
+from upslope.config import ChunkShape, ShardShape
 from upslope.archive.point import OpenRun, read_run_point
 from upslope.archive.shards import CorruptShard, ShardedArray, UnsupportedLayout
 from upslope.archive.terrain import TERRAIN_ARRAY

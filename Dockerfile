@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# The upslope server and exporter, with the built webapp baked in. One image runs either process:
-# `upslope serve` (the default) or `upslope export-loop` (see fly.toml's [processes]).
+# The upslope server and sync, with the built webapp baked in. One image runs either process:
+# `upslope serve` (the default) or `upslope sync-loop` (see fly.toml's [processes]).
 #   docker build -t upslope --build-arg VITE_MAPTILER_KEY=... .
 # The image keeps the repo layout under /app (python/, webapp/dist/) so the
 # package finds its configs and the webapp relative to its own source.
@@ -53,5 +53,5 @@ USER upslope
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
-# The healthcheck above is the server's; the exporter serves no HTTP (compose disables it there).
+# The healthcheck above is the server's; the sync serves no HTTP (compose disables it there).
 CMD ["upslope", "serve"]

@@ -1,14 +1,13 @@
 """Archived runs in the private bucket.
 
 ```
-archive/status.json                                   the archiver's health (ArchiveStatus)
 archive/<model>/index.json                            the model's archived runs, newest first (ArchiveIndex)
 archive/<model>/runs/<YYYYMMDDTHH>.zarr/...           one run (see `upslope.archive.writer`)
 archive/dem/index.json                                the current elevation model build (DemIndex)
 archive/dem/<YYYYMMDDTHHMM>.zarr/...                  one build (see `upslope.archive.dem`)
 ```
 
-Only the archiver (`upslope archive-loop`, one process) writes here. A run's chunks are uploaded before its
+Only the sync (`upslope sync-loop`, one process) writes here. A run's chunks are uploaded before its
 metadata, and its root `zarr.json` (with the consolidated metadata) last; the index lists a run only once it's
 fully uploaded and stops listing it before it's deleted, so a reader that follows the index never finds a
 partial run. The elevation model is built by hand (`upslope archive-dem`) and published the same way: uploaded,
@@ -28,7 +27,6 @@ logger = get_logger(__name__)
 
 PREFIX = "archive"
 INDEX = "index.json"
-STATUS = f"{PREFIX}/status.json"
 RUN_FORMAT = "%Y%m%dT%H"
 DEM_PREFIX = f"{PREFIX}/dem"
 DEM_BUILD_FORMAT = "%Y%m%dT%H%M"
@@ -42,7 +40,7 @@ class ArchivedRun:
 
     Attributes:
         init_time: When the run started.
-        fingerprint: The config's fingerprint for the model when the run was archived (see `ArchiveConfig.fingerprint`).
+        fingerprint: The config's fingerprint for the model when the run was archived (see `ForecastConfig.archive_fingerprint`).
         archived_at: When it was archived.
         variables: The standard variables it has.
     """
@@ -70,50 +68,6 @@ class ArchiveIndex:
     def run(self, initialized: datetime) -> ArchivedRun | None:
         """The archived run started at `initialized`, if there is one."""
         return next((run for run in self.runs if run.init_time == initialized), None)
-
-
-@define
-class ModelArchiveStatus:
-    """What happened to one model in a check.
-
-    Attributes:
-        model: Model id.
-        state: `ok` (archived runs, or nothing new), `failed`, or `skipped` (still busy with an earlier check).
-        runs: Runs archived in the check, as `YYYYMMDDTHH`.
-        error: Why it failed.
-        warnings: What was left out of runs it archived (variables the upstream lacks, lead times off the axis).
-        seconds: Time taken.
-    """
-
-    model: str
-    state: str
-    runs: list[str] = field(factory=list)
-    error: str | None = None
-    warnings: list[str] = field(factory=list)
-    seconds: float = 0.0
-
-
-@define
-class ArchiveStatus:
-    """The archiver's latest check.
-
-    Attributes:
-        state: `running`, `ok` or `failed` (a model failed).
-        check: Checks since the archiver started counting.
-        started_at: When the check started.
-        finished_at: When it finished, unless running.
-        next_check_at: When the next check is due.
-        last_success_at: When a check last finished without a failure.
-        models: Each model's outcome in the last finished check.
-    """
-
-    state: str
-    check: int
-    started_at: datetime
-    finished_at: datetime | None = None
-    next_check_at: datetime | None = None
-    last_success_at: datetime | None = None
-    models: list[ModelArchiveStatus] = field(factory=list)
 
 
 @define
@@ -210,13 +164,6 @@ class ArchiveStore:
 
     def write_index(self, index: ArchiveIndex) -> None:
         self.storage.put_bytes(f"{PREFIX}/{index.model}/{INDEX}", converter.dumps(index).encode(), "application/json")
-
-    def read_status(self) -> ArchiveStatus | None:
-        stored = self.storage.get_bytes(STATUS)
-        return None if stored is None else converter.loads(stored.data, ArchiveStatus)
-
-    def write_status(self, status: ArchiveStatus) -> None:
-        self.storage.put_bytes(STATUS, converter.dumps(status).encode(), "application/json")
 
     def read_dem_index(self) -> DemIndex | None:
         """The current elevation model build, if one has been published."""

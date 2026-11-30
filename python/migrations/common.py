@@ -1,9 +1,9 @@
-"""Shared steps for one-off migrations of the exported forecasts, run by hand (see README.md).
+"""Shared steps for one-off migrations of the map forecasts, run by hand (see README.md).
 
-Migrations share the public bucket with a running exporter, which rewrites the manifests of the runs it follows
-(each model's latest complete run onward) and deletes runs past retention. So by default a migration changes
-only older runs, which the exporter never writes again, and rewrites each manifest only if it's unchanged since
-it was read: a run pruned or rewritten meanwhile is skipped, never recreated or overwritten.
+Migrations share the public bucket with a running sync, which draws each model's newest run (rewriting its
+manifest) and deletes runs beyond `keep_runs`. So by default a migration changes only older runs, which the sync
+never writes again, and rewrites each manifest only if it's unchanged since it was read: a run pruned or rewritten
+meanwhile is skipped, never recreated or overwritten.
 """
 
 import logging
@@ -17,8 +17,8 @@ from attrs import define, field
 from upslope.clients.forecasts import ForecastStore
 from upslope.clients.storage import PreconditionFailed
 from upslope.logging import get_logger
-from upslope.models.config import ModelConfig, ModelsConfig
-from upslope.models.manifest import RunManifest
+from upslope.config import ForecastConfig, Model
+from upslope.sync.manifest import RunManifest
 
 logger = get_logger(__name__)
 
@@ -30,11 +30,11 @@ class KeptRun:
     Attributes:
         model: The run's model.
         initialized: Initialization time (UTC).
-        followed: Whether the exporter may still rewrite its manifest: it's the model's latest complete run or
-            newer (or the model has no complete run yet).
+        followed: Whether the sync may still rewrite its manifest: it's the model's latest run or newer (or the
+            model has no latest run yet).
     """
 
-    model: ModelConfig
+    model: Model
     initialized: datetime
     followed: bool
 
@@ -45,7 +45,7 @@ class Summary:
 
     Attributes:
         runs: Runs migrated.
-        skipped_followed: Runs left alone because the exporter follows them.
+        skipped_followed: Runs left alone because the sync may still rewrite them.
         skipped_changed: Runs left alone because their manifest changed or vanished meanwhile (rerun to finish).
         failed: Runs that failed, with the reason.
         counts: Other totals, by name (e.g. frames converted).
@@ -63,7 +63,7 @@ class Summary:
     def report(self) -> str:
         parts = [f"{self.runs} runs migrated"] + [f"{n} {name}" for name, n in self.counts.items()]
         if self.skipped_followed:
-            parts.append(f"{self.skipped_followed} followed runs skipped (rerun later, or with --include-followed while the exporter is stopped)")
+            parts.append(f"{self.skipped_followed} followed runs skipped (rerun later, or with --include-followed while the sync is stopped)")
         if self.skipped_changed:
             parts.append(f"{self.skipped_changed} runs changed meanwhile and were skipped (rerun to finish)")
         if self.failed:
@@ -71,21 +71,21 @@ class Summary:
         return "; ".join(parts)
 
 
-def kept_runs(store: ForecastStore, config: ModelsConfig, model_ids: Collection[str] = ()) -> list[KeptRun]:
-    """Every run in storage of the configured models (or some), each model's newest first.
+def kept_runs(store: ForecastStore, config: ForecastConfig, model_ids: Collection[str] = ()) -> list[KeptRun]:
+    """Every run in storage of the map's models (or some), each model's newest first.
 
     Args:
         store: The exported forecasts.
-        config: Models config.
+        config: The config.
         model_ids: Only these models; all if empty.
 
     Returns:
         The runs, in config order of their models.
     """
-    if unknown := sorted(set(model_ids) - {model.id for model in config.models}):
+    if unknown := sorted(set(model_ids) - {model.id for model in config.map_models}):
         raise click.ClickException(f"unknown models {unknown}")
     runs = []
-    for model in config.models:
+    for model in config.map_models:
         if model_ids and model.id not in model_ids:
             continue
         latest = store.read_latest(model.id)
@@ -132,7 +132,7 @@ def migrate_runs(
         store: The exported forecasts.
         runs: Runs to migrate.
         migrate: Migrates one run; records what it did in the summary.
-        include_followed: Also migrate the runs the exporter follows (only with the exporter stopped).
+        include_followed: Also migrate the runs the sync may still rewrite (only with the sync stopped).
 
     Returns:
         What was done.
@@ -141,7 +141,7 @@ def migrate_runs(
     for run in runs:
         name = f"{run.model.id} {run.initialized:%Y-%m-%d %HZ}"
         if run.followed and not include_followed:
-            logger.info("%s: followed by the exporter; skipped", name)
+            logger.info("%s: the sync may still rewrite it; skipped", name)
             summary.skipped_followed += 1
             continue
         try:
@@ -154,15 +154,15 @@ def migrate_runs(
 
 def common_options(command: Callable) -> Callable:
     """The options every migration takes."""
-    from upslope.cli import DEFAULT_MODELS_CONFIG
+    from upslope.cli import DEFAULT_CONFIG
 
     options = [
-        click.option("-c", "--config", "config_path", type=click.Path(path_type=Path), default=DEFAULT_MODELS_CONFIG, show_default=True),
+        click.option("-c", "--config", "config_path", type=click.Path(path_type=Path), default=DEFAULT_CONFIG, show_default=True),
         click.option("-m", "--model", "model_ids", multiple=True, help="Only this model (repeatable). Defaults to every model."),
         click.option(
             "--include-followed",
             is_flag=True,
-            help="Also migrate the runs the exporter follows. Only with the exporter stopped (fly scale count exporter=0).",
+            help="Also migrate the runs the sync may still rewrite. Only with the sync stopped (fly scale count sync=0).",
         ),
         click.option("--dry-run", is_flag=True, help="Report what would change without writing anything."),
         click.option("--workers", type=click.IntRange(1, 64), default=8, show_default=True, help="Files converted at once."),
@@ -184,7 +184,7 @@ def start(verbose: bool, include_followed: bool, dry_run: bool, yes: bool, what:
         logging.getLogger(name).setLevel(logging.DEBUG if verbose else logging.INFO)
     if dry_run or yes:
         return
-    warning = " INCLUDING the runs the exporter follows: make sure it's stopped" if include_followed else ""
+    warning = " INCLUDING the runs the sync may still rewrite: make sure it's stopped" if include_followed else ""
     click.confirm(f"{what} in the configured bucket{warning}. Continue?", abort=True)
 
 

@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from attrs import define, field
 
-from upslope.archive.config import ArchiveConfig, ArchiveModel
+from upslope.config import ForecastConfig, Model
 from upslope.archive.grid import RegionGrid
 from upslope.archive.shards import ShardedArray, UnsupportedLayout
 from upslope.archive.terrain import TERRAIN_ARRAY
@@ -120,7 +120,7 @@ class OpenRun:
             other arrays are read through `group`.
     """
 
-    model: ArchiveModel
+    model: Model
     init_time: datetime
     group: "zarr.Group"
     grid: RegionGrid
@@ -128,7 +128,7 @@ class OpenRun:
     readers: dict[str, ShardedArray] = field(factory=dict)
 
     @classmethod
-    def open(cls, model: ArchiveModel, path: Path) -> "OpenRun":
+    def open(cls, model: Model, path: Path) -> "OpenRun":
         """Open a run stored at `path` (blocking)."""
         import zarr
         import zarr.storage
@@ -157,7 +157,7 @@ class RunPoint:
         values: Variable id -> values per lead time (NaN where there are none).
     """
 
-    model: ArchiveModel
+    model: Model
     init_time: datetime
     leads: np.ndarray
     cell_lon: float
@@ -176,7 +176,7 @@ def _array(group: "zarr.Group", name: str) -> "zarr.Array":
     return member
 
 
-def _shard_readers(model: ArchiveModel, path: Path) -> dict[str, ShardedArray]:
+def _shard_readers(model: Model, path: Path) -> dict[str, ShardedArray]:
     """A shard reader for each array on the grid (dimensions ending y, x) in the run's consolidated metadata."""
     metadata = json.loads((path / "zarr.json").read_bytes())["consolidated_metadata"]["metadata"]
     readers = {}
@@ -453,7 +453,7 @@ class PointForecast:
     missing: dict[str, str] = field(factory=dict)
 
 
-def _steps(model: ArchiveModel) -> list[ModelSteps]:
+def _steps(model: Model) -> list[ModelSteps]:
     return [ModelSteps(hours.last, hours.step) for hours in model.leads]
 
 
@@ -462,7 +462,7 @@ def _hour(t: datetime) -> int:
 
 
 def build_point_forecast(
-    config: ArchiveConfig,
+    config: ForecastConfig,
     lat: float,
     lon: float,
     points: list[RunPoint],
@@ -495,7 +495,7 @@ def build_point_forecast(
             missing[model.id] = "no data at this point"
             continue
         models[model.id] = ModelInfo(
-            model.display_name,
+            model.name,
             point.init_time,
             _steps(model),
             CellInfo(round(point.cell_lat, 5), round(point.cell_lon, 5), point.terrain),

@@ -1,7 +1,7 @@
 """Litestar app: healthcheck, forecast API, admin API and webapp frontend.
 
-Exporting runs in a separate process (`upslope export-loop`, see `upslope.export_loop`), so it never competes
-with requests; the server only reads what it writes.
+Syncing model runs happens in a separate process (`upslope sync-loop`, see `upslope.sync.loop`), so it never
+competes with requests; the server only reads what it writes.
 """
 
 import asyncio
@@ -18,13 +18,12 @@ from litestar.types import Scope
 
 from upslope.annotation_service import AnnotationError, AnnotationService
 from upslope.archive.cache import ArchiveCache
-from upslope.archive.config import ArchiveConfig
-from upslope.cli import DEFAULT_ARCHIVE_CONFIG, DEFAULT_MODELS_CONFIG, PROJECT_BASE
+from upslope.cli import DEFAULT_CONFIG, PROJECT_BASE
 from upslope.clients.annotations import AnnotationStore
 from upslope.clients.forecasts import ForecastStore
 from upslope.clients.storage import StorageClient
+from upslope.config import ForecastConfig
 from upslope.logging import configure_logging, get_logger
-from upslope.models.config import ModelsConfig
 from upslope.server.admin import AdminGeoregistrationController
 from upslope.server.forecast import ForecastController, StatusCache
 from upslope.server.frontend import create_frontend_router
@@ -53,11 +52,10 @@ def create_app(
     storage: StorageClient | None = None,
     webapp_dist: Path | None = None,
     admin_token: str | None = None,
-    config: ModelsConfig | None = None,
+    config: ForecastConfig | None = None,
     public_storage: StorageClient | None = None,
     data_url: str | None = None,
     archive_cache_dir: Path | None = None,
-    archive_config: ArchiveConfig | None = None,
 ) -> Litestar:
     """Build the app.
 
@@ -65,14 +63,13 @@ def create_app(
         storage: The private bucket, for annotations. Built from the environment at startup if omitted.
         webapp_dist: Built webapp to serve at `/`. Defaults to `$UPSLOPE_WEBAPP_DIST` or `<repo>/webapp/dist`.
         admin_token: Bearer token for the admin API. Defaults to `$ADMIN_TOKEN`; empty disables the API.
-        config: Models config. Loaded from `python/config/models.yaml` at startup if omitted.
-        public_storage: The public bucket the exporter writes forecasts to. Defaults to `storage` if that's
+        config: The config. Loaded from `python/config/forecast.yaml` at startup if omitted.
+        public_storage: The public bucket the sync writes forecasts to. Defaults to `storage` if that's
             given, else built from the environment (`PUBLIC_BUCKET_NAME`) at startup.
         data_url: Where browsers load forecast files from (`forecasts/` in the public bucket), reported at
             `/fx/status`. Defaults to `$PUBLIC_DATA_URL`; raises RuntimeError without one.
         archive_cache_dir: Local folder for the archive's newest runs and the DEM, which point forecasts
             (`/fx/point`) are answered from. Defaults to `$ARCHIVE_CACHE_DIR`; without one, `/fx/point` is disabled.
-        archive_config: Archive config. Loaded from `python/config/archive.yaml` at startup if omitted.
     """
     configure_logging()
 
@@ -97,7 +94,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: Litestar) -> AsyncIterator[None]:
         # build up front so missing config or credentials fail at startup, not on first use
-        models = config or ModelsConfig.load(DEFAULT_MODELS_CONFIG)
+        models = config or ForecastConfig.load(DEFAULT_CONFIG)
         app.state.storage = storage or StorageClient.build()
         app.state.annotations = AnnotationService(AnnotationStore(app.state.storage), models)
         forecasts = ForecastStore(public_storage or storage or StorageClient.build_public())
@@ -112,7 +109,7 @@ def create_app(
         if archive_cache_dir is not None:
             # downloads in the background: the first requests wait for it briefly (ArchiveCache.ready_timeout)
             archive = app.state.archive_cache = ArchiveCache(
-                app.state.storage, archive_config or ArchiveConfig.load(DEFAULT_ARCHIVE_CONFIG), archive_cache_dir
+                app.state.storage, models, archive_cache_dir
             )
             tasks.append(asyncio.create_task(archive.run_forever(), name="archive-cache-refresh"))
         try:

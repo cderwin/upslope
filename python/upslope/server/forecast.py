@@ -1,34 +1,27 @@
-"""Forecast API for the webapp: `GET /fx/status`, each model's latest run, in-progress run (with each layer's
-progress) and retained runs, so the webapp can find manifests and show how a run is coming along; the variables
-and which models have each, so it can list them before loading any manifest; the exporter's health; and
-`data_url`, where browsers read the forecast files from the public bucket.
+"""Forecast API for the webapp: `GET /fx/status`, each map model's newest and kept runs, so the webapp can find
+manifests; the map's layers and which models have each, so it can list them before loading any manifest; the
+sync's health; and `data_url`, where browsers read the forecast files from the public bucket.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
-from typing import Literal
+from datetime import UTC, datetime
 
 from attrs import define
 from cattrs.preconf.json import make_converter
 from litestar import Controller, Response, get
 from litestar.datastructures import State
 
-from upslope.clients.forecasts import EXPORT_STATUS, INDEX, ForecastStore
+from upslope.clients.forecasts import INDEX, STATUS, ForecastStore
+from upslope.config import ForecastConfig
 from upslope.logging import get_logger
-from upslope.models.config import ModelConfig, ModelsConfig
-from upslope.models.manifest import ExportStatus, ForecastIndex, InProgress, ModelIndex, run_path
+from upslope.sync.manifest import ForecastIndex, ModelIndex, SyncStatus, run_path
 
 logger = get_logger(__name__)
 
 converter = make_converter()
 
 STATUS_CACHE_CONTROL = "no-cache"
-
-# A layer that hasn't gained a frame for this long, while incomplete, is reported as stalled
-STALL_AFTER = timedelta(hours=2)
-
-LayerState = Literal["complete", "waiting", "stalled", "error"]
 
 
 @define
@@ -45,103 +38,30 @@ class RunRef:
 
 
 @define
-class LayerStatus:
-    """How far one layer of the in-progress run has got.
-
-    Attributes:
-        id: Layer id.
-        name: Display name.
-        state: `complete`; `waiting` for the next hour to be published; `stalled` (no new hour for
-            STALL_AFTER); or `error` (the last attempt to get the next hour failed, and will be retried).
-        available_hour: Newest hour exported, or None before the first.
-        last_hour: The layer's last forecast hour.
-        progressed_at: When `available_hour` last advanced, if known.
-        error: The last error, if `state` is `error`.
-    """
-
-    id: str
-    name: str
-    state: LayerState
-    available_hour: int | None
-    last_hour: int
-    progressed_at: datetime | None
-    error: str | None
-
-
-@define
-class InProgressStatus:
-    """The newest run that has started publishing.
-
-    Attributes:
-        initialized: Initialization time (UTC).
-        path: Folder under the model's data prefix.
-        checked_at: When the exporter last checked it for new hours.
-        complete: Whether every layer is complete (it is then also the latest run).
-        layers: Each configured layer's progress.
-    """
-
-    initialized: datetime
-    path: str
-    checked_at: datetime
-    complete: bool
-    layers: list[LayerStatus]
-
-
-@define
 class ModelStatus:
-    """What the webapp needs to know about one model's exported runs.
+    """What the webapp needs to know about one map model's runs.
 
     Attributes:
         id: Model id.
         name: Display name.
-        layers: Ids of the variables the model is configured with, in config order.
-        latest: The newest complete run, if any has been exported.
-        in_progress: The newest run that has started, if any, and how far it has got.
-        runs: Every retained run with a manifest, newest first (complete or not).
+        layers: Ids of the model's map layers, in config order.
+        latest: The newest run drawn, if any.
+        runs: Every kept run with a manifest, newest first.
     """
 
     id: str
     name: str
     layers: list[str]
     latest: RunRef | None
-    in_progress: InProgressStatus | None
     runs: list[RunRef]
-
-
-def in_progress_status(model: ModelConfig, progress: InProgress, now: datetime) -> InProgressStatus:
-    """Summarize `in-progress.json` for display: name each configured layer and say what state it's in."""
-    started = min((layer.progressed_at for layer in progress.layers if layer.progressed_at), default=None)
-    layers = []
-    for config in model.layers:
-        layer = progress.layer(config.id)
-        if layer is None:  # added to the config since the last check
-            layers.append(LayerStatus(config.id, config.name, "waiting", None, config.hours.last, None, None))
-            continue
-        # a layer with no frames yet is measured from when the run's first frame arrived
-        since = layer.progressed_at or started
-        state: LayerState
-        if layer.complete:
-            state = "complete"
-        elif layer.error is not None:
-            state = "error"
-        elif since is not None and now - since > STALL_AFTER:
-            state = "stalled"
-        else:
-            state = "waiting"
-        layers.append(
-            LayerStatus(config.id, config.name, state, layer.available_hour, layer.last_hour, layer.progressed_at, layer.error)
-        )
-    return InProgressStatus(
-        progress.initialized, progress.path, progress.checked_at, all(l.state == "complete" for l in layers), layers
-    )
 
 
 @define
 class VariableStatus:
-    """A variable as the map lists it: `VariableConfig` without the exporter's settings.
+    """A layer as the map lists it: its id (which every model's layer shares), name and heading.
 
     Attributes:
-        id: Variable id, which its layers share.
+        id: Layer id.
         name: Display name.
         group: Heading it's listed under, e.g. `Snow`.
     """
@@ -153,43 +73,43 @@ class VariableStatus:
 
 @define
 class ForecastStatus:
-    """Every model's status, as served at `/fx/status`.
+    """Every map model's status, as served at `/fx/status`.
 
     Attributes:
-        models: Status of each configured model, in config order.
-        variables: Every variable a model's layers show (`{id, name, group}`), in display order.
-        default_model: Model to show when the viewer hasn't picked one, or theirs lacks a variable.
+        models: Status of each map model, in config order.
+        variables: Every layer a map model shows (`{id, name, group}`), in display order.
+        default_model: Model to show when the viewer hasn't picked one, or theirs lacks a layer.
         data_url: Base URL of the forecast files (`forecasts/` in the public bucket): a run's manifest is at
             `<data_url>/<model>/<run path>/manifest.json`, and its frames' paths are relative to the run's folder.
-        export: The exporter's last written status (`export-status.json`): whether its last check failed, each
-            model's outcome and errors; None if it has never run.
-        export_overdue: The exporter should have written its status again by now: it's stuck or down.
+        sync: The sync's last written status (`status.json`): whether its last check failed, each model's outcome
+            and errors; None if it has never run.
+        sync_overdue: The sync should have written its status again by now: it's stuck or down.
     """
 
     models: list[ModelStatus]
     variables: list[VariableStatus]
     default_model: str | None
     data_url: str
-    export: ExportStatus | None = None
-    export_overdue: bool = False
+    sync: SyncStatus | None = None
+    sync_overdue: bool = False
 
 
 class StatusCache:
     """The forecast status, kept in memory and refreshed in the background, so a request never waits on storage.
 
-    It's built from `forecasts/index.json`, which the exporter (another process) rewrites as each model's
-    check finishes, and `export-status.json`. Both are re-read every `refresh_interval` seconds with their
-    ETags, so an unchanged file costs one small request. The exporter writes the index as each check starts, so
-    it's missing only from a new bucket, until the first check. Only the first request, if the startup refresh
-    failed, waits for storage.
+    It's built from `forecasts/index.json`, which the sync (another process) rewrites as each model's check
+    finishes, and `status.json`. Both are re-read every `refresh_interval` seconds with their ETags, so an
+    unchanged file costs one small request. The sync writes the index as each check starts, so it's missing only
+    from a new bucket, until the first check. Only the first request, if the startup refresh failed, waits for
+    storage.
 
-    The parts that depend on the time (stalled layers, an overdue exporter) are worked out per request.
+    Whether the sync is overdue depends on the time, so it's worked out per request.
     """
 
     def __init__(
         self,
         store: ForecastStore,
-        config: ModelsConfig,
+        config: ForecastConfig,
         data_url: str,
         refresh_interval: float = 60.0,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -202,7 +122,7 @@ class StatusCache:
         self._now = now
         self._sleep = sleep
         self._index: ForecastIndex | None = None
-        self._export: ExportStatus | None = None
+        self._sync: SyncStatus | None = None
         self._etags: dict[str, str | None] = {}
         self._loaded = False
         self._lock = asyncio.Lock()
@@ -226,28 +146,28 @@ class StatusCache:
             return self._index
         index = None if data is None else ForecastIndex.from_json(data)
         if index is None:
-            logger.warning("the exporter hasn't written %s yet; no runs to list", INDEX)
+            logger.warning("the sync hasn't written %s yet; no runs to list", INDEX)
         # recorded once parsed, so a file that failed to parse is read again
         self._etags[INDEX] = etag
         return index
 
-    async def _read_export(self) -> ExportStatus | None:
-        changed, data, etag = await asyncio.to_thread(self._read_changed, EXPORT_STATUS)
+    async def _read_sync(self) -> SyncStatus | None:
+        changed, data, etag = await asyncio.to_thread(self._read_changed, STATUS)
         if not changed:
-            return self._export
-        export = None if data is None else ExportStatus.from_json(data)
-        self._etags[EXPORT_STATUS] = etag
-        return export
+            return self._sync
+        sync = None if data is None else SyncStatus.from_json(data)
+        self._etags[STATUS] = etag
+        return sync
 
     async def _refresh(self) -> None:
         # callers hold self._lock
-        index, export = await asyncio.gather(self._read_index(), self._read_export())
-        self._index, self._export, self._loaded = index, export, True
-        if export is not None and self._now() > export.overdue_after:
-            logger.warning("the exporter is overdue: its last status (check %d, %s) was due again by %s", export.check, export.state, export.overdue_after)
+        index, sync = await asyncio.gather(self._read_index(), self._read_sync())
+        self._index, self._sync, self._loaded = index, sync, True
+        if sync is not None and self._now() > sync.overdue_after:
+            logger.warning("the sync is overdue: its last status (check %d, %s) was due again by %s", sync.check, sync.state, sync.overdue_after)
 
     async def refresh(self) -> None:
-        """Read the index and the exporter's status from storage now. Raises if storage can't be read."""
+        """Read the index and the sync's status from storage now. Raises if storage can't be read."""
         async with self._lock:
             await self._refresh()
 
@@ -270,27 +190,26 @@ class StatusCache:
         return self._status()
 
     def _status(self) -> ForecastStatus:
-        now = self._now()
         index = self._index or ForecastIndex()
+        config = self._config
         models = []
-        for model in self._config.models:
+        for model in config.map_models:
             entry = index.model(model.id) or ModelIndex(model.id)
-            latest, progress = entry.latest, entry.in_progress
+            latest = entry.latest
             models.append(
                 ModelStatus(
                     model.id,
                     model.name,
-                    [layer.id for layer in model.layers],
+                    [layer.id for layer in config.map_layers(model)],
                     None if latest is None else RunRef(latest.initialized, latest.path),
-                    None if progress is None else in_progress_status(model, progress, now),
                     [RunRef(initialized, run_path(initialized)) for initialized in entry.runs],
                 )
             )
-        export = self._export
-        config = self._config
-        overdue = export is not None and now > export.overdue_after
-        variables = [VariableStatus(v.id, v.name, v.group) for v in config.variables]
-        return ForecastStatus(models, variables, config.default_model, self._data_url, export, overdue)
+        shown = {layer.id for model in config.map_models for layer in config.map_layers(model)}
+        variables = [VariableStatus(layer.id, layer.name, layer.group) for layer in config.layers if layer.id in shown]
+        sync = self._sync
+        overdue = sync is not None and self._now() > sync.overdue_after
+        return ForecastStatus(models, variables, config.default_model, self._data_url, sync, overdue)
 
 
 class ForecastController(Controller):

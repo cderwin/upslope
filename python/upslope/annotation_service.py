@@ -31,7 +31,7 @@ from upslope.models.uw_wrf.georegistration_document import (
     PixelAnnotation,
     is_valid_key,
 )
-from upslope.models.config import LayerConfig, ModelConfig, ModelsConfig
+from upslope.config import ForecastConfig, MapLayer, Model
 from upslope.models.uw_wrf.image_client import ImageClient
 
 logger = get_logger(__name__)
@@ -178,7 +178,7 @@ class AnnotationService:
         image_client: Client for downloading frames to promote.
     """
 
-    def __init__(self, store: AnnotationStore, config: ModelsConfig, image_client: ImageClient | None = None) -> None:
+    def __init__(self, store: AnnotationStore, config: ForecastConfig, image_client: ImageClient | None = None) -> None:
         self.store = store
         self.config = config
         self.image_client = image_client or ImageClient()
@@ -405,16 +405,16 @@ class AnnotationService:
 
     # --- promoting forecast frames
 
-    def _annotated_layers(self) -> Iterator[tuple[ModelConfig, LayerConfig]]:
-        """Configured layers placed with annotations (UW WRF); others are georeferenced already."""
+    def _annotated_layers(self) -> Iterator[tuple[Model, MapLayer, str]]:
+        """Configured layers placed with annotations (UW WRF), with their maptype; others are georeferenced already."""
         for model in self.config.models:
-            for layer in model.layers:
-                if isinstance(layer, LayerConfig):
-                    yield model, layer
+            for layer in self.config.map_layers(model):
+                if layer.maptype is not None:
+                    yield model, layer, layer.maptype
 
     def sources(self) -> list[PromotableLayer]:
         """Configured layers that frames can be promoted from."""
-        return [PromotableLayer(model.id, layer.id, layer.maptype, layer.hours.hours) for model, layer in self._annotated_layers()]
+        return [PromotableLayer(model.id, layer.id, maptype, layer.hours) for model, layer, maptype in self._annotated_layers()]
 
     def example_frames(self, document: AnnotationDocument, preferred_hour: int = 6) -> list[ExampleFrame]:
         """Frames to promote for the configured maptypes that have nothing to annotate yet.
@@ -430,23 +430,24 @@ class AnnotationService:
             One frame per maptype, from the first configured layer that uses it, sorted by maptype.
         """
         frames: dict[str, ExampleFrame] = {}
-        for model, layer in self._annotated_layers():
-            annotations = document.maptypes.get(layer.maptype)
-            if layer.maptype in frames or (annotations is not None and annotations.images):
+        for model, layer, maptype in self._annotated_layers():
+            annotations = document.maptypes.get(maptype)
+            if maptype in frames or (annotations is not None and annotations.images):
                 continue
-            hours = layer.hours.hours
+            hours = layer.hours
             hour = preferred_hour if preferred_hour in hours else hours[0]
-            frames[layer.maptype] = ExampleFrame(layer.maptype, model.id, layer.id, hour)
+            frames[maptype] = ExampleFrame(maptype, model.id, layer.id, hour)
         return [frames[maptype] for maptype in sorted(frames)]
 
-    def _find_layer(self, model_id: str, layer_id: str) -> tuple[ModelConfig, LayerConfig]:
+    def _find_layer(self, model_id: str, layer_id: str) -> tuple[Model, MapLayer, str]:
+        """A configured UW WRF layer and its maptype."""
         model = self.config.model(model_id)
-        layer = None if model is None else model.layer(layer_id)
+        layer = None if model is None else next((each for each in self.config.map_layers(model) if each.id == layer_id), None)
         if model is None or layer is None:
             raise NotFound(f"no configured layer {model_id}/{layer_id}")
-        if not isinstance(layer, LayerConfig):
+        if layer.maptype is None:
             raise Invalid(f"{model_id}/{layer_id} is georeferenced already; only UW WRF frames are annotated")
-        return model, layer
+        return model, layer, layer.maptype
 
     async def promote(self, model: str, variable: str, hour: int, expected_revision: int | None = None) -> PromoteResult:
         """Download a forecast frame from the model's latest complete run and add it to the draft for annotation.
@@ -461,12 +462,12 @@ class AnnotationService:
             The new draft and the image's maptype and ID. If the same frame of the same run was
             promoted before, the existing image is returned and the draft is unchanged.
         """
-        model_config, layer = self._find_layer(model, variable)
-        if hour not in layer.hours.hours:
+        model_config, layer, maptype = self._find_layer(model, variable)
+        if hour not in layer.hours:
             raise Invalid(f"hour {hour} is not one of the {model}/{variable} forecast hours")
 
         try:
-            initialized = await self.image_client.latest_complete_run(model_config)
+            initialized = await self.image_client.latest_complete_run(model_config, self.config.map_layers(model_config))
             if initialized is None:
                 raise UpstreamError(f"{model} has no complete run to download the frame from")
             data = await self.image_client.download_image(layer, initialized, hour)
@@ -483,7 +484,6 @@ class AnnotationService:
                 raise UpstreamError("the server did not return an image") from e
 
         width, height = await asyncio.to_thread(image_size)
-        maptype = layer.maptype
         image_id = f"{model}-{variable}-h{hour:02d}-{initialized:%Y%m%dT%H}Z"
         await asyncio.to_thread(self.store.put_image, maptype, image_id, data)
 

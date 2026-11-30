@@ -11,10 +11,10 @@ from PIL import Image
 import pytest
 
 from upslope.annotation_service import AnnotationService, Conflict, ExampleFrame, Invalid, NotFound, UpstreamError, to_key
-from upslope.cli import DEFAULT_MODELS_CONFIG, DEV_GEOREGISTRATION
+from upslope.cli import DEFAULT_CONFIG, DEV_GEOREGISTRATION
 from upslope.clients.annotations import AnnotationStore, read_snapshot
 from upslope.models.uw_wrf.georegistration_document import AnnotationDocument
-from upslope.models.config import ModelsConfig
+from upslope.config import Defaults, ForecastConfig
 
 WA = "washington"
 IMG = "legacy-hour06"
@@ -31,7 +31,7 @@ def store(memory_storage) -> AnnotationStore:
 
 @pytest.fixture
 def service(store: AnnotationStore) -> AnnotationService:
-    return AnnotationService(store, ModelsConfig.load(DEFAULT_MODELS_CONFIG))
+    return AnnotationService(store, ForecastConfig.load(DEFAULT_CONFIG))
 
 
 def run(coroutine):
@@ -51,7 +51,7 @@ def test_draft_reports_published_revision(service: AnnotationService) -> None:
 def test_draft_starts_from_published_when_missing(memory_storage) -> None:
     store = AnnotationStore(memory_storage)
     store.publish(read_snapshot(DEV_GEOREGISTRATION))
-    service = AnnotationService(store, ModelsConfig([]))
+    service = AnnotationService(store, ForecastConfig(Defaults((-126.0, 44.0, -116.0, 49.0)), [], [], []))
     state, key = run(service.create_point("Mount Rainier", 46.853, -121.760))
     assert key == "mount_rainier" and state.document.revision == 2
     assert store.load_draft()[0].geographic_points[key].name == "Mount Rainier"
@@ -239,7 +239,7 @@ def wrf_client() -> MagicMock:
 
 @pytest.fixture
 def promoting(store: AnnotationStore, wrf_client: MagicMock) -> AnnotationService:
-    return AnnotationService(store, ModelsConfig.load(DEFAULT_MODELS_CONFIG), wrf_client)
+    return AnnotationService(store, ForecastConfig.load(DEFAULT_CONFIG), wrf_client)
 
 
 def test_sources_list_configured_layers(service: AnnotationService) -> None:

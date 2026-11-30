@@ -1,42 +1,38 @@
-"""Exported forecast runs in the public bucket, laid out like open-meteo's `data_spatial/`.
+"""Map forecasts in the public bucket, laid out like open-meteo's `data_spatial/`.
 
 ```
-forecasts/export-status.json                          the exporter's health (ExportStatus)
-forecasts/index.json                                  every model's pointers and kept runs, for /fx/status (ForecastIndex)
-forecasts/<model>/latest.json                         newest complete run (RunPointer)
-forecasts/<model>/in-progress.json                    newest started run and each layer's progress (InProgress)
+forecasts/status.json                                 the sync's health (SyncStatus)
+forecasts/index.json                                  every map model's newest and kept runs, for /fx/status (ForecastIndex)
+forecasts/<model>/latest.json                         newest run (RunPointer)
 forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/manifest.json   the run's layers and frames (RunManifest)
-forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/<YYYY-MM-DDTHHMM>-<digest>.webp  frames, by valid time and content
-forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/<YYYY-MM-DDTHHMM>-<digest>.values.tif  their values (int16, model grid)
-forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/lookup-<digest>.tif  display pixel -> value grid, per layer
+forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/<YYYY-MM-DDTHHMM>-<digest>.pmtiles         a frame's map tiles
+forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/<YYYY-MM-DDTHHMM>-<digest>.values.pmtiles  its value tiles
 ```
 
 Browsers read these straight from the bucket (`PUBLIC_BUCKET_NAME`), so only forecasts ever go in it. Frames
 are named by their content and never change, so they're cached for good; the JSON files are rewritten in
 place, so browsers revalidate them every time (cheap, with ETags).
 
-A run's manifest is rewritten as its frames arrive. Frames are uploaded before the manifest that lists them,
-and a run is complete before `latest.json` points at it, so a reader that follows the pointers never finds a
-missing file.
+A run's frames are uploaded before its manifest, which lists them, and the manifest before `latest.json` points
+at it, so a reader that follows the pointers never finds a missing file.
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from attrs import define
 
 from upslope.clients.storage import StorageClient
 from upslope.logging import get_logger
-from upslope.models.manifest import ExportStatus, ForecastIndex, InProgress, ModelIndex, RunManifest, RunPointer, run_path
+from upslope.sync.manifest import ForecastIndex, ModelIndex, RunManifest, RunPointer, SyncStatus, run_path
 
 logger = get_logger(__name__)
 
 PREFIX = "forecasts"
 LATEST = "latest.json"
-IN_PROGRESS = "in-progress.json"
 MANIFEST = "manifest.json"
-EXPORT_STATUS = f"{PREFIX}/export-status.json"
+STATUS = f"{PREFIX}/status.json"
 INDEX = f"{PREFIX}/index.json"
 
 # Frames are named by their content, so a cached copy is never stale. JSON files change in place.
@@ -101,14 +97,10 @@ class ForecastStore:
         key = f"{self.run_prefix(manifest.model, manifest.initialized)}/{MANIFEST}"
         self._put_json(key, manifest.to_json(), if_match=if_match)
 
-    def upload_bytes(self, model: str, initialized: datetime, relative_path: str, data: bytes, content_type: str) -> None:
-        """Upload a frame's file (e.g. its value file) to `<run folder>/<relative_path>`; like frames, it's cached for good."""
+    def upload_file(self, model: str, initialized: datetime, relative_path: str, local_path: Path, content_type: str) -> None:
+        """Upload a frame's file to `<run folder>/<relative_path>`; named by its content, so it's cached for good."""
         key = f"{self.run_prefix(model, initialized)}/{relative_path}"
-        self.storage.put_bytes(key, data, content_type, cache_control=IMMUTABLE_CACHE_CONTROL)
-
-    def upload_frame(self, model: str, initialized: datetime, relative_path: str, local_path: Path) -> None:
-        """Upload a frame image to `<run folder>/<relative_path>`."""
-        self.storage.upload_file(local_path, f"{self.run_prefix(model, initialized)}/{relative_path}", cache_control=IMMUTABLE_CACHE_CONTROL)
+        self.storage.upload_file(local_path, key, content_type=content_type, cache_control=IMMUTABLE_CACHE_CONTROL)
 
     def read_latest(self, model: str) -> RunPointer | None:
         """The model's newest complete run, or None if none has been exported."""
@@ -120,27 +112,18 @@ class ForecastStore:
         self._put_json(f"{self.model_prefix(pointer.model)}/{LATEST}", pointer.to_json())
         logger.info("%s latest run is now %s", pointer.model, pointer.path)
 
-    def read_in_progress(self, model: str) -> InProgress | None:
-        """The model's newest started run and its progress, or None if no run has started."""
-        stored = self.storage.get_bytes(f"{self.model_prefix(model)}/{IN_PROGRESS}")
-        return None if stored is None else InProgress.from_json(stored.data)
+    def read_status(self) -> SyncStatus | None:
+        """The sync's status, or None if it has never run."""
+        stored = self.storage.get_bytes(STATUS)
+        return None if stored is None else SyncStatus.from_json(stored.data)
 
-    def write_in_progress(self, progress: InProgress) -> None:
-        """Write `in-progress.json`. Write the run's manifest first."""
-        self._put_json(f"{self.model_prefix(progress.model)}/{IN_PROGRESS}", progress.to_json())
-
-    def read_export_status(self) -> ExportStatus | None:
-        """The exporter's status, or None if it has never run."""
-        stored = self.storage.get_bytes(EXPORT_STATUS)
-        return None if stored is None else ExportStatus.from_json(stored.data)
-
-    def write_export_status(self, status: ExportStatus) -> None:
-        """Write the exporter's status."""
-        self._put_json(EXPORT_STATUS, status.to_json())
+    def write_status(self, status: SyncStatus) -> None:
+        """Write the sync's status."""
+        self._put_json(STATUS, status.to_json())
 
     def read_model_index(self, model: str) -> ModelIndex:
         """A model's index entry, from its pointers and a listing of its runs (slow: it lists every frame)."""
-        return ModelIndex(model, self.read_latest(model), self.read_in_progress(model), self.list_runs(model))
+        return ModelIndex(model, self.read_latest(model), self.list_runs(model))
 
     def read_index(self) -> ForecastIndex | None:
         """The index of every model's pointers and runs, or None if it hasn't been written."""
@@ -161,31 +144,31 @@ class ForecastStore:
                 runs.add(initialized)
         return sorted(runs, reverse=True)
 
-    def prune(self, model: str, retention_days: int, now: datetime, keep: set[datetime] = frozenset()) -> list[datetime]:
-        """Delete the model's runs initialized more than `retention_days` before `now`.
+    def prune(self, model: str, keep_runs: int, keep: set[datetime] = frozenset()) -> list[datetime]:
+        """Delete all but the model's newest `keep_runs` runs.
 
         Args:
             model: Model id.
-            retention_days: How many days of runs to keep.
-            now: Current time.
-            keep: Runs to keep regardless of age, e.g. the ones `latest.json` points at.
+            keep_runs: How many of the newest runs to keep.
+            keep: Runs to keep regardless, e.g. the one `latest.json` points at.
 
         Returns:
             The runs deleted.
         """
-        cutoff = now - timedelta(days=retention_days)
         prefix = f"{self.model_prefix(model)}/"
-        doomed: dict[datetime, list[str]] = {}
+        by_run: dict[datetime, list[str]] = {}
         for key in self.storage.list_keys(prefix):
             parts = key.removeprefix(prefix).split("/")
-            if len(parts) < 5:  # latest.json, in-progress.json and other model-level files
+            if len(parts) < 5:  # latest.json and other model-level files
                 continue
             initialized = parse_run_path("/".join(parts[:4]))
-            if initialized is not None and initialized < cutoff and initialized not in keep:
-                doomed.setdefault(initialized, []).append(key)
+            if initialized is not None:
+                by_run.setdefault(initialized, []).append(key)
+        kept = set(sorted(by_run, reverse=True)[:keep_runs]) | set(keep)
+        doomed = {initialized: keys for initialized, keys in by_run.items() if initialized not in kept}
         # delete each run's manifest last, so an interrupted prune never leaves a listed run with missing frames
         for initialized, keys in sorted(doomed.items()):
             keys.sort(key=lambda key: key.endswith(f"/{MANIFEST}"))
             self.storage.delete_keys(keys)
-            logger.info("deleted %s run %s (%d objects), older than %d days", model, run_path(initialized), len(keys), retention_days)
+            logger.info("deleted %s run %s (%d objects), beyond the newest %d", model, run_path(initialized), len(keys), keep_runs)
         return sorted(doomed)

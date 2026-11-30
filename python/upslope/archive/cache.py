@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 
 from attrs import define, field
 
-from upslope.archive.config import ArchiveConfig, ArchiveModel
+from upslope.config import ForecastConfig, Model
 from upslope.archive.point import (
     Elevation,
     OpenRun,
@@ -144,7 +144,7 @@ class ArchiveCache:
     """
 
     storage: StorageClient
-    config: ArchiveConfig
+    config: ForecastConfig
     directory: Path
     refresh_interval: float = 60.0
     ready_timeout: float = READY_TIMEOUT
@@ -173,7 +173,7 @@ class ArchiveCache:
         async with self._lock:
             if not self.ready:
                 await asyncio.to_thread(self._clean_partials)
-            await asyncio.gather(self._refresh_dem(), *(self._refresh_model(model) for model in self.config.models))
+            await asyncio.gather(self._refresh_dem(), *(self._refresh_model(model) for model in self.config.gridded_models))
             self._ready.set()
 
     async def run_forever(self) -> None:
@@ -196,7 +196,7 @@ class ArchiveCache:
         self._etags[key] = stored.etag
         return True, data
 
-    async def _refresh_model(self, model: ArchiveModel) -> None:
+    async def _refresh_model(self, model: Model) -> None:
         key = f"{PREFIX}/{model.id}/{INDEX}"
         try:
             changed, data = await self._read_changed(key)
@@ -305,7 +305,7 @@ class ArchiveCache:
                 await asyncio.wait_for(self._ready.wait(), self.ready_timeout)
             except TimeoutError:
                 logger.warning("answering a point forecast before the archive cache is ready")
-        selected = [m for m in self.config.models if models is None or m.id in models]
+        selected = [m for m in self.config.gridded_models if models is None or m.id in models]
         variables = [v.id for v in self.config.variables]
         runs = {m.id: self._runs.get(m.id) for m in selected}
         dem = self._dem

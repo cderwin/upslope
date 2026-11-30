@@ -1,4 +1,4 @@
-"""Exported runs in storage: the forecasts/ layout, pointers, listing and retention."""
+"""Map forecasts in storage: the forecasts/ layout, pointers, listing and retention."""
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from upslope.clients.forecasts import IMMUTABLE_CACHE_CONTROL, ForecastStore, parse_run_path
-from upslope.models.manifest import Frame, RunLayer, RunManifest, RunPointer, frame_name, run_path
+from upslope.sync.manifest import Frame, RunLayer, RunManifest, RunPointer, run_path, tiles_name
 
 MODEL = "uwwrf_4km"
 INITIALIZED = datetime(2026, 10, 29, 0, tzinfo=UTC)
@@ -16,17 +16,17 @@ DIGEST = "0123456789abcdef"
 
 def manifest(initialized: datetime = INITIALIZED, hours: list[int] | None = None) -> RunManifest:
     hours = [0, 3] if hours is None else hours
-    frames = [Frame(h, initialized + timedelta(hours=h), f"surface-temp/{frame_name(initialized + timedelta(hours=h), DIGEST)}") for h in hours]
-    layer = RunLayer("surface-temp", "Surface temperature", "washington", "f1", [0, 3], (2, 1), [(0.0, 0.0)] * 4, frames)
+    frames = [Frame(h, initialized + timedelta(hours=h), f"surface-temp/{tiles_name(initialized + timedelta(hours=h), DIGEST)}") for h in hours]
+    layer = RunLayer("surface-temp", "Surface temperature", "f1", [0, 3], (-126.0, 44.0, -116.0, 49.0), 0, 6, [(0.0, 0.0)] * 4, frames, "washington")
     return RunManifest(MODEL, "UW WRF 4km", initialized, 3, NOW, [layer])
 
 
 def export(store: ForecastStore, tmp_path: Path, run: RunManifest) -> None:
-    image = tmp_path / "frame.webp"
-    image.write_bytes(b"webp")
+    tiles = tmp_path / "frame.pmtiles"
+    tiles.write_bytes(b"tiles")
     for layer in run.layers:
         for frame in layer.frames:
-            store.upload_frame(run.model, run.initialized, frame.path, image)
+            store.upload_file(run.model, run.initialized, frame.tiles, tiles, "application/vnd.pmtiles")
     store.write_manifest(run)
 
 
@@ -40,16 +40,16 @@ def test_layout_matches_open_meteo_style(store: ForecastStore, memory_storage, t
     store.write_latest(RunPointer.to(manifest(), NOW))
     assert sorted(memory_storage.objects) == [
         "forecasts/uwwrf_4km/2026/10/29/0000Z/manifest.json",
-        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0000-0123456789abcdef.webp",
-        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0300-0123456789abcdef.webp",
+        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0000-0123456789abcdef.pmtiles",
+        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0300-0123456789abcdef.pmtiles",
         "forecasts/uwwrf_4km/latest.json",
     ]
-    assert memory_storage.objects["forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0300-0123456789abcdef.webp"][1] == "image/webp"
+    assert memory_storage.objects["forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0300-0123456789abcdef.pmtiles"][1] == "application/vnd.pmtiles"
     # browsers read the bucket directly: frames are cached for good, the JSON files revalidated
     assert {key: memory_storage.cache_control[key] for key in memory_storage.objects} == {
         "forecasts/uwwrf_4km/2026/10/29/0000Z/manifest.json": "no-cache",
-        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0000-0123456789abcdef.webp": IMMUTABLE_CACHE_CONTROL,
-        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0300-0123456789abcdef.webp": IMMUTABLE_CACHE_CONTROL,
+        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0000-0123456789abcdef.pmtiles": IMMUTABLE_CACHE_CONTROL,
+        "forecasts/uwwrf_4km/2026/10/29/0000Z/surface-temp/2026-10-29T0300-0123456789abcdef.pmtiles": IMMUTABLE_CACHE_CONTROL,
         "forecasts/uwwrf_4km/latest.json": "no-cache",
     }
 
@@ -74,17 +74,11 @@ def test_manifest_json_shape(store: ForecastStore, memory_storage, tmp_path: Pat
     assert data["model"] == MODEL and data["initialized"] == "2026-10-29T00:00:00+00:00"
     assert data["attribution"] is None
     layer = data["layers"][0]
-    assert {"id", "name", "maptype", "fingerprint", "hours", "dimensions", "coordinates", "frames", "legend", "values"} <= layer.keys()
+    assert {"id", "name", "maptype", "fingerprint", "hours", "bounds", "minzoom", "maxzoom", "extent", "frames", "legend", "values"} <= layer.keys()
+    assert layer["bounds"] == [-126.0, 44.0, -116.0, 49.0] and (layer["minzoom"], layer["maxzoom"]) == (0, 6)
     assert layer["frames"][1] == {
-        "hour": 3, "valid": "2026-10-29T03:00:00+00:00", "path": "surface-temp/2026-10-29T0300-0123456789abcdef.webp", "values": None,
+        "hour": 3, "valid": "2026-10-29T03:00:00+00:00", "tiles": "surface-temp/2026-10-29T0300-0123456789abcdef.pmtiles", "values": None,
     }
-
-
-def test_layer_complete_ignores_frame_order() -> None:
-    layer = manifest(hours=[3, 0]).layers[0]
-    assert [frame.hour for frame in layer.frames] == [3, 0]
-    assert layer.complete
-    assert not manifest(hours=[3]).layers[0].complete
 
 
 def test_run_paths() -> None:
@@ -100,31 +94,31 @@ def test_list_runs_newest_first(store: ForecastStore, tmp_path: Path) -> None:
     export(store, tmp_path, manifest(INITIALIZED))
     store.write_latest(RunPointer.to(manifest(), NOW))
     # frames without a manifest (an export in progress or interrupted) aren't a run
-    store.upload_frame(MODEL, INITIALIZED + timedelta(hours=12), "surface-temp/x.webp", tmp_path / "frame.webp")
+    store.upload_file(MODEL, INITIALIZED + timedelta(hours=12), "surface-temp/x.pmtiles", tmp_path / "frame.pmtiles", "application/vnd.pmtiles")
     assert store.list_runs(MODEL) == [INITIALIZED, older]
     assert store.list_runs("other") == []
 
 
-def test_prune_deletes_runs_past_retention(store: ForecastStore, memory_storage, tmp_path: Path) -> None:
-    runs = [INITIALIZED - timedelta(hours=12 * i) for i in range(20)]
+def test_prune_keeps_the_newest_runs(store: ForecastStore, memory_storage, tmp_path: Path) -> None:
+    runs = [INITIALIZED - timedelta(hours=12 * i) for i in range(10)]
     for run in runs:
         export(store, tmp_path, manifest(run))
     store.write_latest(RunPointer.to(manifest(), NOW))
 
-    deleted = store.prune(MODEL, retention_days=7, now=NOW)
-    cutoff = NOW - timedelta(days=7)
-    assert deleted == sorted(run for run in runs if run < cutoff)
-    assert store.list_runs(MODEL) == [run for run in runs if run >= cutoff]
+    deleted = store.prune(MODEL, keep_runs=4)
+    assert deleted == sorted(runs[4:])
+    assert store.list_runs(MODEL) == runs[:4]
     assert "forecasts/uwwrf_4km/latest.json" in memory_storage.objects
     assert not any(run_path(run) in key for run in deleted for key in memory_storage.objects)
 
 
 def test_prune_keeps_protected_runs(store: ForecastStore, tmp_path: Path) -> None:
-    """A model that stopped publishing keeps its latest run, however old."""
-    stale = INITIALIZED - timedelta(days=30)
-    export(store, tmp_path, manifest(stale))
-    assert store.prune(MODEL, retention_days=7, now=NOW, keep={stale}) == []
-    assert store.list_runs(MODEL) == [stale]
+    """`latest.json`'s run is kept even if newer runs (drawn, but not yet pointed at) outnumber it."""
+    runs = [INITIALIZED - timedelta(hours=12 * i) for i in range(3)]
+    for run in runs:
+        export(store, tmp_path, manifest(run))
+    assert store.prune(MODEL, keep_runs=1, keep={runs[2]}) == [runs[1]]
+    assert store.list_runs(MODEL) == [runs[0], runs[2]]
 
 
 def test_prune_leaves_other_models(store: ForecastStore, memory_storage, tmp_path: Path) -> None:
@@ -132,5 +126,6 @@ def test_prune_leaves_other_models(store: ForecastStore, memory_storage, tmp_pat
     other = manifest(old)
     other.model = "uwwrf_4km2"
     export(store, tmp_path, other)
-    store.prune(MODEL, retention_days=7, now=NOW)
+    export(store, tmp_path, manifest())
+    store.prune(MODEL, keep_runs=1)
     assert store.list_runs("uwwrf_4km2") == [old]

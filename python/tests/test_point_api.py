@@ -11,16 +11,15 @@ import pytest
 from affine import Affine
 from litestar.testing import TestClient
 from upslope.archive.cache import PARTIAL, ArchiveCache
-from upslope.archive.config import ChunkShape, ShardShape
+from upslope.config import ChunkShape, ShardShape
 from upslope.archive.dem import DemBuilder, DemGrid, Tile
 from upslope.archive.store import ArchivedRun, ArchiveStore, DemIndex, run_key
 from upslope.archive.writer import RunWriter
-from upslope.models.config import HourRange
+from upslope.config import HourRange
 from upslope.server.app import create_app
 
 from tests.conftest import MemoryStorage
 from tests.test_point import VARIABLES, config, grid, model
-from tests.test_server import CONFIG
 
 RUN = datetime(2026, 11, 8, 0, tzinfo=UTC)
 LAT, LON = 46.6, -121.6  # inside the test grid and DEM
@@ -238,9 +237,8 @@ def client(archived, tmp_path: Path):
     app = create_app(
         storage=archived,
         webapp_dist=tmp_path / "no-webapp",
-        config=CONFIG,
+        config=config(FINE, OTHER),
         archive_cache_dir=tmp_path / "cache",
-        archive_config=config(FINE, OTHER),
     )
     with TestClient(app) as client:
         yield client
@@ -300,5 +298,5 @@ def test_point_api_reports_server_timing(client: TestClient) -> None:
 
 def test_point_api_is_disabled_without_a_cache_folder(memory_storage, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("ARCHIVE_CACHE_DIR", raising=False)
-    with TestClient(create_app(storage=memory_storage, webapp_dist=tmp_path, config=CONFIG)) as client:
+    with TestClient(create_app(storage=memory_storage, webapp_dist=tmp_path, config=config(FINE, OTHER))) as client:
         assert client.get("/fx/point", params={"lat": LAT, "lon": LON}).status_code == 503

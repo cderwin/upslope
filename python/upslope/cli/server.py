@@ -6,7 +6,7 @@ import uvicorn
 @click.option("--host", default="0.0.0.0", show_default=True)
 @click.option("--port", default=8000, show_default=True, type=int)
 def serve(host: str, port: int) -> None:
-    """Run the API server and webapp. Exporting runs separately: see `export-loop`."""
+    """Run the API server and webapp. Syncing model runs happens separately: see `sync-loop`."""
     # imported here so other commands don't pay for loading the server
     from upslope.server.app import create_app
 

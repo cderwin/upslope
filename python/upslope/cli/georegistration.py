@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from upslope.cli import DEFAULT_MODELS_CONFIG
+from upslope.cli import DEFAULT_CONFIG
 from upslope.clients.annotations import AnnotationStore, iter_images, read_snapshot, snapshot_image_path
 from upslope.clients.storage import StorageClient
 
@@ -72,7 +72,7 @@ def snapshot(directory: Path) -> None:
 
 
 @georegistration.command("promote-examples")
-@click.option("-c", "--config", "config_path", type=click.Path(path_type=Path), default=DEFAULT_MODELS_CONFIG)
+@click.option("-c", "--config", "config_path", type=click.Path(path_type=Path), default=DEFAULT_CONFIG)
 @click.option("--hour", default=6, show_default=True, help="Forecast hour to promote, if the layer has it (else its first hour).")
 @click.option("--dry-run", is_flag=True, help="List the frames that would be promoted without downloading them.")
 def promote_examples(config_path: Path, hour: int, dry_run: bool) -> None:
@@ -84,9 +84,9 @@ def promote_examples(config_path: Path, hour: int, dry_run: bool) -> None:
     import asyncio
 
     from upslope.annotation_service import AnnotationError, AnnotationService
-    from upslope.models.config import ModelsConfig
+    from upslope.config import ForecastConfig
 
-    service = AnnotationService(AnnotationStore(StorageClient.build()), ModelsConfig.load(config_path))
+    service = AnnotationService(AnnotationStore(StorageClient.build()), ForecastConfig.load(config_path))
 
     async def promote() -> list[str]:
         frames = service.example_frames((await service.draft()).document, preferred_hour=hour)

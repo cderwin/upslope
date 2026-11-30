@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from attrs import define, field
 
-from upslope.archive.config import ArchiveVariable, ChunkShape, ShardShape
+from upslope.config import ChunkShape, ShardShape, Variable
 from upslope.archive.grid import RegionGrid
 from upslope.raster import VALUES_NODATA, quantize
 
@@ -111,7 +111,7 @@ class RunWriter:
         )
         return chunk, shard
 
-    def write(self, variable: ArchiveVariable, values: np.ndarray, source: str) -> None:
+    def write(self, variable: Variable, values: np.ndarray, source: str) -> None:
         """Store a standard variable.
 
         Args:

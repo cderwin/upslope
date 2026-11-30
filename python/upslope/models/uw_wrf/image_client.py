@@ -16,7 +16,7 @@ import httpx
 from attrs import define, field
 
 from upslope.logging import get_logger
-from upslope.models.config import LayerConfig, ModelConfig
+from upslope.config import MapLayer, Model
 
 logger = get_logger(__name__)
 
@@ -144,7 +144,7 @@ class ImageClient:
             await self.sleep(delay)
         raise AssertionError("unreachable")
 
-    async def download_image(self, layer: LayerConfig, initialized: datetime, hour: int) -> bytes:
+    async def download_image(self, layer: MapLayer, initialized: datetime, hour: int) -> bytes:
         """Download one forecast hour of a layer.
 
         Args:
@@ -159,7 +159,7 @@ class ImageClient:
         _ = response.raise_for_status()
         return response.content
 
-    async def image_exists(self, layer: LayerConfig, initialized: datetime, hour: int) -> bool:
+    async def image_exists(self, layer: MapLayer, initialized: datetime, hour: int) -> bool:
         """Check whether one forecast image has been published.
 
         Args:
@@ -177,7 +177,7 @@ class ImageClient:
         _ = response.raise_for_status()
         return True
 
-    async def run_complete(self, model: ModelConfig, initialized: datetime) -> bool:
+    async def run_complete(self, model: Model, layers: list[MapLayer], initialized: datetime) -> bool:
         """Check whether every layer of a model run has been published.
 
         Models publish a run's forecast hours in order, so a run is complete once each layer's last
@@ -185,28 +185,30 @@ class ImageClient:
 
         Args:
             model: Model to check.
+            layers: Its map layers.
             initialized: Initialization time of the run.
 
         Returns:
             True if every layer's last hour exists. Raises httpx.HTTPError on errors other than 404.
         """
-        for layer in model.layers:
-            if not await self.image_exists(layer, initialized, layer.hours.last):
-                logger.debug("%s run %s is incomplete: %s has no hour %d", model.id, f"{initialized:%Y-%m-%d %HZ}", layer.id, layer.hours.last)
+        for layer in layers:
+            if not await self.image_exists(layer, initialized, layer.hours[-1]):
+                logger.debug("%s run %s is incomplete: %s has no hour %d", model.id, f"{initialized:%Y-%m-%d %HZ}", layer.id, layer.hours[-1])
                 return False
         return True
 
-    async def latest_complete_run(self, model: ModelConfig, now: datetime | None = None) -> datetime | None:
+    async def latest_complete_run(self, model: Model, layers: list[MapLayer], now: datetime | None = None) -> datetime | None:
         """Find the newest run of a model that has been fully published.
 
         Args:
             model: Model to check.
+            layers: Its map layers.
             now: Current time; defaults to now. Only runs initialized at or before it are considered.
 
         Returns:
             The run's initialization time (UTC), or None if no run in the model's lookback window is complete.
         """
         for initialized in model.initializations(now or datetime.now(UTC)):
-            if await self.run_complete(model, initialized):
+            if await self.run_complete(model, layers, initialized):
                 return initialized
         return None

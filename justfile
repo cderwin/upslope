@@ -30,29 +30,17 @@ py-sync:
 py-test *args:
     uv run pytest {{ args }}
 
-# Run one export check against the S3 settings in .env.local
+# Sync every model once (-m <model> for one): archive new runs and draw their maps, against the S3 settings in .env.local
 [group('python')]
 [working-directory('python')]
-py-export *args:
-    uv run upslope export-web {{ args }}
+py-sync-once *args:
+    uv run upslope sync {{ args }}
 
-# Run the exporter (a check every 15 minutes) against the S3 settings in .env.local
+# Run the sync (a check every 15 minutes) against the S3 settings in .env.local
 [group('python')]
 [working-directory('python')]
-py-export-loop *args:
-    uv run upslope export-loop {{ args }}
-
-# Archive what each model is missing once (-m <model> for one), against the S3 settings in .env.local
-[group('python')]
-[working-directory('python')]
-py-archive *args:
-    uv run upslope archive-run {{ args }}
-
-# Run the archiver (a check every 15 minutes) against the S3 settings in .env.local
-[group('python')]
-[working-directory('python')]
-py-archive-loop *args:
-    uv run upslope archive-loop {{ args }}
+py-sync-loop *args:
+    uv run upslope sync-loop {{ args }}
 
 # Run a one-off storage migration (python/migrations/) against the S3 settings in .env.local
 [group('python')]
@@ -60,7 +48,7 @@ py-archive-loop *args:
 py-migrate name *args:
     uv run python -m migrations.{{ name }} {{ args }}
 
-# Run the server against the S3 settings in .env.local (it doesn't export; see py-export-loop)
+# Run the server against the S3 settings in .env.local (it doesn't sync; see py-sync-loop)
 [group('python')]
 [working-directory('python')]
 py-serve *args:
@@ -101,14 +89,14 @@ web-build:
 docker-build:
     docker build -t {{ image }} --label upslope.local=true --build-arg VITE_MAPTILER_KEY .
 
-# Build and start the local stack (MinIO, server, exporter); the exporter checks at startup
+# Build and start the local stack (MinIO, server, sync); the sync checks at startup
 [group('docker')]
 up:
     docker compose up -d --build
     @echo "server: http://localhost:8000/map   minio console: http://localhost:9001"
 
 # Each rebuild leaves an old image behind (`just clean`).
-# Start the local stack and rebuild the server (and the exporter, for Python edits) when their source changes
+# Start the local stack and rebuild the server (and the sync, for Python edits) when their source changes
 [group('docker')]
 watch:
     docker compose watch
@@ -128,14 +116,14 @@ down:
 logs *args:
     docker compose logs -f {{ args }}
 
-# Stop the stack and delete MinIO's data, so the next `up` exports from scratch
+# Stop the stack and delete MinIO's data, so the next `up` syncs from scratch
 [group('docker')]
 reset:
     docker compose down --volumes
 
 # --- deploy
 
-# Deploy to Fly.io by hand (merging to main deploys via GitHub Actions; --ha=false keeps one exporter and one archiver running)
+# Deploy to Fly.io by hand (merging to main deploys via GitHub Actions; --ha=false keeps one sync running)
 [group('deploy')]
 deploy:
     fly deploy --ha=false --build-arg VITE_MAPTILER_KEY="${VITE_MAPTILER_KEY:-}"

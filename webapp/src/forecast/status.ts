@@ -41,22 +41,23 @@ export function openRunStatus(): void {
 
 export type StatusTone = 'success' | 'info' | 'warning' | 'danger' | 'secondary'
 
-/** The status dot's color: blue while a run is coming in, amber if a layer is stuck, red on errors, grey if unknown. */
+/** The status dot's color: red if the sync's last check failed for a model, amber if it's overdue or skipped a
+ * model, grey if unknown. */
 export const statusTone = computed<StatusTone>(() => {
   if (!state.status) return state.error ? 'danger' : 'secondary'
-  const runs = state.status.models.map((model) => model.in_progress).filter((run) => run !== null)
-  const states = runs.flatMap((run) => run.layers.map((layer) => layer.state))
-  if (states.includes('error')) return 'danger'
-  if (states.includes('stalled')) return 'warning'
-  if (runs.some((run) => !run.complete)) return 'info'
+  const sync = state.status.sync
+  if (!sync) return 'secondary'
+  if (sync.error || sync.models.some((model) => model.state === 'failed')) return 'danger'
+  if (state.status.sync_overdue || sync.models.some((model) => model.state === 'skipped')) return 'warning'
+  if (sync.state === 'running') return 'info'
   return 'success'
 })
 
 const TONE_LABELS: Record<StatusTone, string> = {
   success: 'every model is up to date',
-  info: 'a model run is coming in',
-  warning: 'a layer has stalled',
-  danger: 'a layer has errors',
+  info: 'checking for new runs',
+  warning: 'the sync is behind',
+  danger: 'a model failed to sync',
   secondary: 'status not loaded yet',
 }
 
