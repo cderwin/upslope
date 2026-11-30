@@ -1,4 +1,4 @@
-import mapboxgl from 'mapbox-gl'
+import maplibregl from 'maplibre-gl'
 import { geotiff } from './valueDecoder'
 import type { ForecastLayer, Legend, LngLat, ValueEncoding } from './types'
 
@@ -61,8 +61,8 @@ export function loadLookup(url: string): Promise<LookupGrid> {
  * outside it. Frames are axis-aligned in Web Mercator between their corners, so it maps linearly there.
  */
 export function displayPosition(layer: Pick<ForecastLayer, 'coordinates' | 'dimensions'>, lngLat: LngLat): [number, number] | null {
-  const [topLeft, , bottomRight] = layer.coordinates.map((corner) => mapboxgl.MercatorCoordinate.fromLngLat(corner))
-  const point = mapboxgl.MercatorCoordinate.fromLngLat(lngLat)
+  const [topLeft, , bottomRight] = layer.coordinates.map((corner) => maplibregl.MercatorCoordinate.fromLngLat(corner))
+  const point = maplibregl.MercatorCoordinate.fromLngLat(lngLat)
   const [width, height] = layer.dimensions
   const x = ((point.x - topLeft.x) / (bottomRight.x - topLeft.x)) * width
   const y = ((point.y - topLeft.y) / (bottomRight.y - topLeft.y)) * height

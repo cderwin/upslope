@@ -88,12 +88,12 @@ with-env {VITE_PROXY_TARGET: "https://upslope.fly.dev"} { just web-dev }
 
 ## Forecast map
 
-`/map` overlays `upslope export-web` output on a Mapbox GL map. It needs a
-token in the repo-root `.env.local` (gitignored; see `.env.example`), which
+`/map` overlays `upslope export-web` output on a MapLibre GL map. It needs a
+MapTiler API key in the repo-root `.env.local` (gitignored; see `.env.example`), which
 `just` loads into the environment for `just web-dev` and `just web-build`:
 
 ```sh
-VITE_MAPBOX_TOKEN=pk....
+VITE_MAPTILER_KEY=...
 # VITE_FORECAST_BASE_URL=https://forecast-api.example  # defaults to /fx
 ```
 
@@ -118,13 +118,13 @@ published: only the frames exported so far are shown (the controls say e.g.
 "41 of 45 frames"), and the page reloads the manifests every 3 minutes to pick
 up new ones.
 
-The basemap is Mapbox's
-`satellite-streets-v12`. Frames are drawn as a Mapbox `image` source from their
-four corner coordinates, beneath the basemap's labels, with a Mercator
-projection to match the EPSG:3857 registration, with a burnt-orange outline
+The basemap is MapTiler's `hybrid` style (satellite imagery with roads and
+place names). Frames are drawn as a MapLibre `image` source from their
+four corner coordinates, beneath the basemap's labels, in MapLibre's flat
+Web Mercator projection, to match the EPSG:3857 registration, with a burnt-orange outline
 around the frames' data (the manifest's `extent`: the source grid's edges in
 its native projection; the image's corners for layers exported before it). The **3D terrain** setting adds
-Mapbox's terrain DEM (1.5× exaggeration), drapes the basemap and forecast over
+MapTiler's terrain RGB tiles (1.5× exaggeration) and MapLibre's default sky, drapes the basemap and forecast over
 it, but never tilts the camera: the map looks straight down until you ctrl-drag
 or right-drag to tilt and rotate. All of a layer's
 frames are preloaded; playback advances one frame every 2 s by default
@@ -241,7 +241,7 @@ src/forecast/
   api.ts                       Forecast API (VITE_FORECAST_BASE_URL), ?run= parsing
   selection.ts                 Which variable and model to show; the pickers' options
   usePlayback.ts               Frame selection, playback, preloading
-  components/                  ForecastMap (Mapbox), MapControls, PlaybackButtons, RunStatusDialog
+  components/                  ForecastMap (MapLibre), MapControls, PlaybackButtons, RunStatusDialog
 src/admin/
   token.ts                     Admin token (localStorage) and prompt state
   api.ts                       Authenticated requests; 401/403/412 handling

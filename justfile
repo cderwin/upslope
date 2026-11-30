@@ -2,7 +2,7 @@
 # `just` lists recipes.
 
 # .env.local (gitignored; see .env.example) provides the S3 settings for python/
-# and VITE_MAPBOX_TOKEN for webapp builds
+# and VITE_MAPTILER_KEY for webapp builds
 set dotenv-path := ".env.local"
 
 image := "upslope:local"
@@ -99,7 +99,7 @@ web-build:
 
 [group('docker')]
 docker-build:
-    docker build -t {{ image }} --label upslope.local=true --build-arg VITE_MAPBOX_TOKEN .
+    docker build -t {{ image }} --label upslope.local=true --build-arg VITE_MAPTILER_KEY .
 
 # Build and start the local stack (MinIO, server, exporter); the exporter checks at startup
 [group('docker')]
@@ -138,4 +138,4 @@ reset:
 # Deploy to Fly.io by hand (merging to main deploys via GitHub Actions; --ha=false keeps one exporter and one archiver running)
 [group('deploy')]
 deploy:
-    fly deploy --ha=false --build-arg VITE_MAPBOX_TOKEN="${VITE_MAPBOX_TOKEN:-}"
+    fly deploy --ha=false --build-arg VITE_MAPTILER_KEY="${VITE_MAPTILER_KEY:-}"

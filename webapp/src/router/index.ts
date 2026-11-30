@@ -22,7 +22,7 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
-    // Forecast overlays on a Mapbox map; model/layer (plus ?hour=&opacity=&terrain=,
+    // Forecast overlays on a MapLibre map; model/layer (plus ?hour=&opacity=&terrain=,
     // and ?run=2026-10-29T00Z for a run other than the latest) make the view a shareable link.
     path: '/map',
     name: 'map',

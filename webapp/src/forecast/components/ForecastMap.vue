@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import mapboxgl from 'mapbox-gl'
-import 'mapbox-gl/dist/mapbox-gl.css'
+import maplibregl from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { displayPosition, formatValue, loadLookup, loadValues, valueAt } from '@/forecast/frameValues'
 import { preloadGeotiff } from '@/forecast/valueDecoder'
@@ -8,7 +8,8 @@ import type { ForecastLayer, LngLat } from '@/forecast/types'
 import { token } from '@/theme/charts'
 
 const props = defineProps<{
-  token: string
+  /** MapTiler API key, for the basemap and terrain. */
+  mapKey: string
   layer: ForecastLayer
   /** Current frame URL. */
   url: string
@@ -32,18 +33,20 @@ const LAYER_ID = 'forecast-raster'
 const EXTENT_SOURCE_ID = 'forecast-extent'
 const EXTENT_LAYER_ID = 'forecast-extent-line'
 // Burnt orange (--up-map-extent): stands out on the satellite basemap and on the forecast's own colors without
-// matching either. Read when drawn: Mapbox can't parse OKLCH.
+// matching either. Read when drawn: MapLibre can't parse OKLCH.
 const EXTENT_TOKEN = '--up-map-extent'
-// Satellite imagery with roads and place names; the same in light and dark mode.
-const STYLE_URL = 'mapbox://styles/mapbox/satellite-streets-v12'
-const DEM_SOURCE_ID = 'mapbox-dem'
+// MapTiler's satellite imagery with roads and place names; the same in light and dark mode.
+const STYLE_URL = 'https://api.maptiler.com/maps/hybrid/style.json'
+// MapTiler's terrain, as terrain RGB tiles (Mapbox's encoding).
+const DEM_URL = 'https://api.maptiler.com/tiles/terrain-rgb-v2/tiles.json'
+const DEM_SOURCE_ID = 'terrain-dem'
 const TERRAIN_EXAGGERATION = 1.5
 
 const container = ref<HTMLDivElement | null>(null)
-let map: mapboxgl.Map | undefined
+let map: maplibregl.Map | undefined
 
-function bounds(layer: ForecastLayer): mapboxgl.LngLatBounds {
-  const result = new mapboxgl.LngLatBounds()
+function bounds(layer: ForecastLayer): maplibregl.LngLatBounds {
+  const result = new maplibregl.LngLatBounds()
   for (const corner of layer.coordinates) result.extend(corner)
   return result
 }
@@ -59,16 +62,12 @@ function extent(layer: ForecastLayer) {
 function applyTerrain(enabled: boolean) {
   if (!map) return
   if (enabled && !map.getSource(DEM_SOURCE_ID)) {
-    map.addSource(DEM_SOURCE_ID, {
-      type: 'raster-dem',
-      url: 'mapbox://mapbox.mapbox-terrain-dem-v1',
-      tileSize: 512,
-      maxzoom: 14,
-    })
+    map.addSource(DEM_SOURCE_ID, { type: 'raster-dem', url: `${DEM_URL}?key=${props.mapKey}`, encoding: 'mapbox' })
   }
   map.setTerrain(enabled ? { source: DEM_SOURCE_ID, exaggeration: TERRAIN_EXAGGERATION } : null)
-  // Atmosphere and horizon haze, which only matter once the camera is tilted.
-  map.setFog(enabled ? {} : null)
+  // Sky and horizon haze at MapLibre's defaults. They show only once the camera is tilted, so they stay set
+  // after terrain is turned off.
+  if (enabled) map.setSky({})
 }
 
 /** (Re)add the overlay; a style change drops every source and layer. */
@@ -103,8 +102,8 @@ function addForecastLayer() {
   )
 }
 
-function source(): mapboxgl.ImageSource | undefined {
-  return map?.getSource<mapboxgl.ImageSource>(SOURCE_ID)
+function source(): maplibregl.ImageSource | undefined {
+  return map?.getSource<maplibregl.ImageSource>(SOURCE_ID)
 }
 
 // --- the value under the cursor (layers with value files only)
@@ -148,7 +147,7 @@ function preloadLookup(layer: ForecastLayer) {
   if (layer.lookupUrl) loadLookup(layer.lookupUrl).catch((e) => console.error('[ForecastMap] lookup file', e))
 }
 
-function onPointer(event: mapboxgl.MapMouseEvent) {
+function onPointer(event: maplibregl.MapMouseEvent) {
   pointer = { lngLat: [event.lngLat.lng, event.lngLat.lat], x: event.point.x, y: event.point.y }
   void updateHover()
 }
@@ -161,7 +160,7 @@ let menuRequest = 0
 
 /** A click opens the point's menu, or closes an open one (a click elsewhere). On touch screens, which have no hover,
  * the menu also shows the value a tap used to. */
-function onClick(event: mapboxgl.MapMouseEvent) {
+function onClick(event: maplibregl.MapMouseEvent) {
   if (menu.value) {
     closeMenu()
     return
@@ -227,7 +226,7 @@ function onMoveStart(event: { originalEvent?: unknown }) {
 }
 
 // The marker on the clicked point (menu open), else on `pin` (the open point forecast's point).
-let marker: mapboxgl.Marker | undefined
+let marker: maplibregl.Marker | undefined
 const pinAt = computed<LngLat | null>(() => menu.value?.lngLat ?? props.pin ?? null)
 
 function updateMarker(at: LngLat | null) {
@@ -240,7 +239,7 @@ function updateMarker(at: LngLat | null) {
   if (!marker) {
     const element = document.createElement('div')
     element.className = 'point-pin'
-    marker = new mapboxgl.Marker({ element, anchor: 'center' })
+    marker = new maplibregl.Marker({ element, anchor: 'center' })
   }
   marker.setLngLat(at).addTo(map)
 }
@@ -250,17 +249,15 @@ watch(pinAt, (at) => updateMarker(at))
 onMounted(() => {
   preloadGeotiff()
   preloadLookup(props.layer)
-  mapboxgl.accessToken = props.token
-  map = new mapboxgl.Map({
+  map = new maplibregl.Map({
     container: container.value!,
-    style: STYLE_URL,
-    // The frames are registered in Web Mercator; the default globe view would bend them.
-    projection: 'mercator',
+    // MapLibre's default projection is flat Web Mercator, which the frames are registered in.
+    style: `${STYLE_URL}?key=${props.mapKey}`,
     bounds: bounds(props.layer),
     fitBoundsOptions: { padding: 40 },
   })
-  map.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), 'top-right')
-  map.addControl(new mapboxgl.ScaleControl(), 'bottom-right')
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
+  map.addControl(new maplibregl.ScaleControl(), 'bottom-right')
   map.on('style.load', addForecastLayer)
   map.on('error', (event) => console.error('[ForecastMap]', event.error))
   map.on('mousemove', onPointer)
@@ -290,7 +287,7 @@ watch(
     source()?.updateImage({ url, coordinates: layer.coordinates })
     if (layer !== previousLayer) {
       preloadLookup(layer)
-      map?.getSource<mapboxgl.GeoJSONSource>(EXTENT_SOURCE_ID)?.setData(extent(layer))
+      map?.getSource<maplibregl.GeoJSONSource>(EXTENT_SOURCE_ID)?.setData(extent(layer))
       // Keep the view when flipping between models and variables over the same spot; refit only when the
       // new layer doesn't cover where the viewer is looking (a smaller domain, say).
       const next = bounds(layer)
@@ -373,7 +370,7 @@ watch(
   margin: 0;
 }
 
-/* The marker is created outside Vue (mapboxgl.Marker), so its style can't be scoped. */
+/* The marker is created outside Vue (maplibregl.Marker), so its style can't be scoped. */
 :global(.point-pin) {
   width: 14px;
   height: 14px;
