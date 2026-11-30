@@ -68,6 +68,8 @@ export interface ForecastStatus {
   variables: Variable[]
   /** Model to show when the viewer hasn't picked one, or theirs lacks a variable. */
   default_model: string | null
+  /** `[west, south, east, north]` of the area point forecasts cover; null without gridded models. */
+  domain: [number, number, number, number] | null
   /** Base URL of the forecast files (manifests and frames) in the public bucket. */
   data_url: string
   /** The sync's last check; null before its first. */

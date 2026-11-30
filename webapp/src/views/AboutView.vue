@@ -24,7 +24,7 @@ import { RouterLink } from 'vue-router'
       The <RouterLink :to="{ name: 'map' }">map</RouterLink> lays each forecast variable over satellite imagery and
       optional 3D terrain, so you can see precipitation, wind and freezing levels against the actual ridgelines and
       drainages. Step or play through the forecast hours to watch showers form and drift behind a front. Times are
-      shown in Pacific time, computed from each model run’s start time.
+      shown in your own time zone, computed from each model run’s start time.
     </p>
 
     <h2 class="h5 mt-5">Credits</h2>

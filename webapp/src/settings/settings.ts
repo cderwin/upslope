@@ -14,6 +14,12 @@ export const FRAME_INTERVAL_MAX_MS = 4000
 /** Imperial: °F, ft, in, mph. Metric: °C, m, mm, m/s. */
 export type Units = 'imperial' | 'metric'
 
+/** Where the map was last looking: its centre (`[lon, lat]`) and zoom. */
+export interface MapView {
+  center: [number, number]
+  zoom: number
+}
+
 interface Settings {
   /** Playback delay between forecast frames. */
   frameIntervalMs: number
@@ -25,6 +31,8 @@ interface Settings {
   controlsCollapsed: boolean
   /** Units for point forecasts (the server sends metric). */
   units: Units
+  /** Where the map was last looking, so it opens there again; null for the default view. */
+  mapView: MapView | null
 }
 
 function clampInterval(ms: number): number {
@@ -39,6 +47,7 @@ function readStored(): Settings {
     terrain: false,
     controlsCollapsed: false,
     units: 'imperial',
+    mapView: null,
   }
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>
@@ -47,6 +56,16 @@ function readStored(): Settings {
     if (typeof stored.terrain === 'boolean') settings.terrain = stored.terrain
     if (typeof stored.controlsCollapsed === 'boolean') settings.controlsCollapsed = stored.controlsCollapsed
     if (stored.units === 'imperial' || stored.units === 'metric') settings.units = stored.units
+    const view = stored.mapView
+    if (
+      view &&
+      Array.isArray(view.center) &&
+      view.center.length === 2 &&
+      view.center.every(Number.isFinite) &&
+      Number.isFinite(view.zoom)
+    ) {
+      settings.mapView = { center: [view.center[0], view.center[1]], zoom: view.zoom }
+    }
   } catch {
     // Unreadable or blocked storage: use the defaults.
   }
@@ -84,6 +103,10 @@ export function setControlsCollapsed(collapsed: boolean): void {
 
 export function setUnits(units: Units): void {
   state.units = units
+}
+
+export function setMapView(view: MapView): void {
+  state.mapView = view
 }
 
 /** Whether the Settings dialog is open: the navbar opens it, and on phones (no navbar) the map's ⋮ menu. */

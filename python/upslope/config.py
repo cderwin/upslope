@@ -692,6 +692,15 @@ class ForecastConfig:
         """The models the map shows."""
         return [model for model in self.models if model.map is not None]
 
+    @property
+    def domain(self) -> tuple[float, float, float, float] | None:
+        """(west, south, east, north) of the area every gridded model's region fits in: where point forecasts are
+        answered. None without gridded models."""
+        regions = [model.region for model in self.gridded_models if model.region is not None]
+        if not regions:
+            return None
+        return (min(r[0] for r in regions), min(r[1] for r in regions), max(r[2] for r in regions), max(r[3] for r in regions))
+
     def map_layers(self, model: Model) -> list[MapLayer]:
         """A model's map layers, resolved, in the order the map lists them; empty for a model not on the map."""
         return self._map_layers.get(model.id, [])

@@ -367,7 +367,7 @@ Gridded layers also have:
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /fx/status` | Each map model's `layers` (layer ids), `latest` run and kept `runs` (`{initialized, path}`); the `variables` (the layers the map shows, `{id, name, group}`) and `default_model` from the config; and the sync's health (`sync`, `sync_overdue`), from memory; refreshed in the background every minute |
+| `GET /fx/status` | Each map model's `layers` (layer ids), `latest` run and kept `runs` (`{initialized, path}`); the `variables` (the layers the map shows, `{id, name, group}`), `default_model` and `domain` (`[west, south, east, north]` of the area point forecasts cover) from the config; and the sync's health (`sync`, `sync_overdue`), from memory; refreshed in the background every minute |
 | `GET /fx/point?lat=&lon=` | Every archived model's forecast at a point, for charts comparing models (below). Options: `elevation` (metres, instead of the DEM's), `interpolate=true`, `models` and `variables` (comma-separated ids) |
 
 #### Point forecasts

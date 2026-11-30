@@ -151,8 +151,9 @@ def archive_dem(config_path: Path, bounds: tuple[float, float, float, float] | N
 
     configure_logging(verbose)
     if bounds is None:
-        regions = [model.region for model in load_config(config_path).gridded_models if model.region is not None]
-        bounds = (min(r[0] for r in regions), min(r[1] for r in regions), max(r[2] for r in regions), max(r[3] for r in regions))
+        bounds = load_config(config_path).domain
+        if bounds is None:
+            raise click.ClickException("no gridded models to build the elevation model for; give --bounds")
     try:
         grid = DemGrid(bounds)
     except ValueError as e:

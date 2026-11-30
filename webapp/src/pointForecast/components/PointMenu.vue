@@ -8,6 +8,8 @@ const props = defineProps<{
   lngLat: LngLat
   /** The current layer's value there, e.g. `Temperature: 28 °F`; null while loading or for layers without values. */
   value: string | null
+  /** Whether point forecasts cover the point (it's inside the forecast area). */
+  available: boolean
 }>()
 
 const emit = defineEmits<{ forecast: [lngLat: LngLat] }>()
@@ -26,10 +28,12 @@ const emit = defineEmits<{ forecast: [lngLat: LngLat] }>()
       type="button"
       class="dropdown-item d-flex align-items-center gap-2"
       role="menuitem"
+      :disabled="!props.available"
+      :title="props.available ? undefined : 'Point forecasts cover western North America'"
       @click="emit('forecast', props.lngLat)"
     >
       <ChartSpline :size="16" aria-hidden="true" />
-      Point forecast
+      {{ props.available ? 'Point forecast' : 'No point forecast here' }}
     </button>
   </div>
 </template>

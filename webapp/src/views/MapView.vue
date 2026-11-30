@@ -255,6 +255,14 @@ const forecastOpen = computed({
   },
 })
 
+/** Whether point forecasts cover a point: inside the forecast area (or the area isn't known yet). */
+function inDomain([lon, lat]: LngLat): boolean {
+  const domain = status.value?.domain
+  if (!domain) return true
+  const [west, south, east, north] = domain
+  return lon >= west && lon <= east && lat >= south && lat <= north
+}
+
 function openPointForecast(lngLat: LngLat) {
   pushedPoint = true
   void router.push({ query: { ...route.query, point: pointParam(lngLat) } })
@@ -338,7 +346,12 @@ onBeforeUnmount(() => {
         :pin="forecastPoint"
       >
         <template #point-menu="{ lngLat, value, close }">
-          <PointMenu :lng-lat="lngLat" :value="value" @forecast="(at) => (close(), openPointForecast(at))" />
+          <PointMenu
+            :lng-lat="lngLat"
+            :value="value"
+            :available="inDomain(lngLat)"
+            @forecast="(at) => (close(), openPointForecast(at))"
+          />
         </template>
       </ForecastMap>
       <MapLegend :name="layer.name" :legend="layer.legend" :attribution="layer.attribution" />

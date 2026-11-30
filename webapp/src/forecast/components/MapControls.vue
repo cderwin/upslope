@@ -6,6 +6,7 @@ import type { ModelChoice, Selection, VariableGroup } from '@/forecast/selection
 import type { ForecastLayer } from '@/forecast/types'
 import PlaybackButtons from './PlaybackButtons.vue'
 import { setControlsCollapsed, settings } from '@/settings/settings'
+import { TIME_ZONE } from '@/time'
 
 const props = defineProps<{
   variables: VariableGroup[]
@@ -37,9 +38,8 @@ function modelLabel(model: ModelChoice): string {
 const index = defineModel<number>('index', { required: true })
 const playing = defineModel<boolean>('playing', { required: true })
 
-// The forecast covers the Pacific Northwest, so times read in Pacific time wherever the viewer is.
+// In the viewer's time zone (src/time.ts), which the label names.
 const validFormat = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Los_Angeles',
   weekday: 'short',
   month: 'short',
   day: 'numeric',
@@ -81,7 +81,7 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
         </button>
         <PlaybackButtons v-model:playing="playing" @step="(delta) => emit('step', delta)" />
         <span class="small min-width-0">
-          <span class="fw-semibold">{{ validLabel }}</span>
+          <span class="fw-semibold" :title="`Times are in your time zone (${TIME_ZONE})`">{{ validLabel }}</span>
           <span v-if="offsetLabel" class="text-body-secondary tnum text-nowrap ms-1">{{ offsetLabel }}</span>
         </span>
       </div>
@@ -169,7 +169,7 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
 
         <!-- The run is in the model picker's label; only a run other than the latest needs calling out. -->
         <div class="small d-flex flex-wrap align-items-center column-gap-1">
-          <span class="fw-semibold">{{ validLabel }}</span>
+          <span class="fw-semibold" :title="`Times are in your time zone (${TIME_ZONE})`">{{ validLabel }}</span>
           <span v-if="offsetLabel" class="text-body-secondary tnum">{{ offsetLabel }}</span>
           <span v-if="!layer.latest" class="badge text-bg-warning">not the latest</span>
         </div>

@@ -83,6 +83,7 @@ def test_repo_config_loads() -> None:
     assert hrdps["cloud-cover"].hours[0] == 1 and hrdps["surface-temp"].hours[0] == 0
     assert loaded.maptypes == {"washington", "pacific-northwest", "western-washington", "pacific-northwest-hr"}
     assert loaded.default_model == "uwwrf_4km"
+    assert loaded.domain == loaded.defaults.region  # every gridded model takes the default
 
 
 def test_map_layers_resolve_hours_and_fingerprints() -> None:
