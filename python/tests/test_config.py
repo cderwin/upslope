@@ -75,7 +75,11 @@ def test_repo_config_loads() -> None:
     chunks, shards = loaded.chunking(gfs)
     assert (chunks.leads, chunks.rows, shards.cols) == (24, 64, 512)  # a per-model override over the defaults
     assert isinstance(loaded.model("ifs_0.25").source, OpenMeteoSourceConfig)
-    assert loaded.model("ifs_0.25").map is None  # point forecasts only
+    # IFS's 3-hourly lead times end at 144; NBM's 3-hour amounts end at 36, then 6-hour ones run to 264
+    ifs = {layer.id: layer for layer in loaded.map_layers(loaded.model("ifs_0.25"))}
+    assert ifs["3-hour-precip"].hours[-1] == 144 and ifs["6-hour-precip"].hours[-1] == 360
+    nbm = {layer.id: layer for layer in loaded.map_layers(loaded.model("nbm_2.5km"))}
+    assert nbm["3-hour-precip"].hours[-1] == 36 and nbm["6-hour-precip"].hours[-2:] == [258, 264]
     # the map's 3-hour precipitation starts at hour 3; GFS draws every 3 hours to 240
     precip = next(layer for layer in loaded.map_layers(gfs) if layer.id == "3-hour-precip")
     assert precip.hours[:2] == [3, 6] and precip.hours[-1] == 240
