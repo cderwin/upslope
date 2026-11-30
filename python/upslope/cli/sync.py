@@ -57,10 +57,13 @@ def sync(config_path: Path, model_ids: tuple[str, ...], force: bool, workers: in
 
     configure_logging(verbose)
     config = _load(config_path, model_ids)
-    with start_pool(workers) as executor:
-        driver = _driver(config, executor)
-        driver.model_timeout = None
+    driver = _driver(config, start_pool(workers))
+    driver.new_executor = lambda: start_pool(workers)
+    driver.model_timeout = None
+    try:
         statuses = asyncio.run(driver.run(list(model_ids) or None, force=force))
+    finally:
+        driver.executor.shutdown()
     for status in statuses:
         drawn = f"; drew {status.drawn} ({status.frames} frames)" if status.drawn else ""
         click.echo(f"{status.id}: {status.state} in {status.seconds:.0f}s, archived {', '.join(status.archived) or 'nothing'}{drawn}")
@@ -93,9 +96,13 @@ def sync_loop(config_path: Path, interval: int, run_immediately: bool, workers: 
     configure_logging(verbose)
     # fail fast (and let the machine restart) on a broken config or missing credentials
     config = _load(config_path)
-    with start_pool(workers) as executor:
-        loop = SyncLoop(_driver(config, executor), interval=timedelta(minutes=interval))
-        try:
-            asyncio.run(loop.run_forever(run_immediately=run_immediately))
-        except KeyboardInterrupt:
-            logger.info("sync stopped")
+    driver = _driver(config, start_pool(workers))
+    # a worker killed (for running out of memory, say) breaks its pool: the driver starts another
+    driver.new_executor = lambda: start_pool(workers)
+    loop = SyncLoop(driver, interval=timedelta(minutes=interval))
+    try:
+        asyncio.run(loop.run_forever(run_immediately=run_immediately))
+    except KeyboardInterrupt:
+        logger.info("sync stopped")
+    finally:
+        driver.executor.shutdown(wait=False, cancel_futures=True)
