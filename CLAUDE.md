@@ -26,7 +26,7 @@ cd python && uv run upslope --help
 cd python && uv add <pkg>     # add a dependency (updates pyproject.toml and uv.lock)
 ```
 
-`just py-export` / `just py-export-loop` / `just py-serve` / `just deploy` talk to real storage or
+`just py-sync-once` / `just py-sync-loop` / `just py-serve` / `just deploy` talk to real storage or
 production. Don't run them unless asked. `just up` runs everything locally
 against MinIO and is safe. Merging a PR to `main` deploys to production
 (`.github/workflows/deploy.yml`), so don't merge without being asked.
@@ -35,25 +35,21 @@ against MinIO and is safe. Merging a PR to `main` deploys to production
 
 | Path | Role |
 | --- | --- |
-| `cli/` | Click commands; `cli/main.py` registers them. `cli/__init__.py` holds repo paths (`PROJECT_BASE`, `DEFAULT_MODELS_CONFIG`, `DEV_GEOREGISTRATION`) |
-| `server/app.py` | `create_app()`: Litestar app and lifespan (the server doesn't export) |
+| `cli/` | Click commands; `cli/main.py` registers them. `cli/__init__.py` holds repo paths (`PROJECT_BASE`, `DEFAULT_CONFIG`, `DEV_GEOREGISTRATION`) |
+| `server/app.py` | `create_app()`: Litestar app and lifespan (the server doesn't sync) |
 | `server/admin.py` | Admin API controller; maps `AnnotationError` subclasses to HTTP status codes |
-| `server/forecast.py`, `server/frontend.py` | Forecast API (`/fx/status` from `forecasts/index.json`, refreshed in the background), webapp serving |
-| `export_loop.py` | The exporter process (`upslope export-loop`): checks on the clock, time limits, `export-status.json` (the driver writes `index.json`) |
-| `schedule.py` | Running checks on the clock, shared by the exporter and the archiver |
-| `archive/` | The forecast archive (`upslope archive-loop`, its own process): standardized Zarr runs per model in the private bucket. `config.py` (loads `config/archive.yaml`), `conversions.py` (derivations, units, lead axis), `sources/` (dynamical.org, Open-Meteo), `writer.py`, `store.py`, `driver.py`, `loop.py` |
+| `server/forecast.py`, `server/point.py`, `server/frontend.py` | Forecast API (`/fx/status` from `forecasts/index.json` and `status.json`, refreshed in the background), point forecasts (`/fx/point`), webapp serving |
+| `config.py` | Loads and validates `config/forecast.yaml`: models, the variables archived and the map's layers, each map layer resolved per model (`MapLayer`) with its fingerprint |
+| `sync/` | The sync process (`upslope sync-loop`): `loop.py` (checks on the clock, `forecasts/status.json`), `driver.py` (per model: archive new complete runs, draw the newest one's map, publish manifests, `latest.json`, `index.json`, retention), `workers.py` (the process pool), `frames.py` (drawing a gridded layer from an archived run, or a UW WRF image), `tiles.py` (PMTiles pyramids and value tiles), `scales.py` (color scales), `manifest.py` (manifest, index and status schemas) |
+| `schedule.py` | Running checks on the clock |
+| `archive/` | The forecast archive: standardized Zarr runs per model in the private bucket, and point forecasts from it. `conversions.py` (derivations, units, lead axis), `run.py` (archiving one run), `sources/` (dynamical.org with its catalog, Open-Meteo), `window.py` (a region's window of a grid), `writer.py`, `store.py`, `point.py`, `cache.py` (the server's local copies), `dem.py` |
 | `annotation_service.py` | All annotation edits/publishing (async, locked, conditional writes) |
 | `clients/storage.py` | `StorageClient` over S3/Tigris (`build()` the private bucket, `build_public()` the public one); conditional writes via ETags |
 | `clients/annotations.py` | `AnnotationStore`: draft/published/history/images keys in the bucket |
-| `clients/forecasts.py` | `ForecastStore`: exported runs under `forecasts/` in the public bucket (manifests, frames, `latest.json`, retention, Cache-Control) |
-| `config/archive.yaml` (in `python/`) | The archive's standard variables, chunking and retention, and each archived model's source, leads and field mapping |
-| `config/models.yaml` (in `python/`) | The variables layers show, the default model, and forecast models and their layers (URL templates, hours, maptype) |
-| `models/config.py` | Loads and validates `config/models.yaml` |
-| `models/driver.py`, `models/source.py` | The async export pipeline (`ForecastDriver`, every model concurrently), the same for every model; the `ForecastSource` interface each kind of model implements |
-| `models/uw_wrf/` | UW WRF source (`source.py`), throttled and retrying async image download and run detection (`image_client.py`), fit + reprojection to/from the WRF Lambert grid (`georegistration`), annotation document schema |
-| `models/dynamical/` | dynamical.org source: STAC/Icechunk dataset access (`catalog.py`), rendering gridded fields (`source.py`), color scales and unit conversion (`scales.py`) |
-| `raster.py` | Warping to Web Mercator, frame corners, WebP frames, value and lookup GeoTIFFs; shared by every source |
-| `models/manifest.py` | Run manifest and `latest.json` schemas |
+| `clients/forecasts.py` | `ForecastStore`: map runs under `forecasts/` in the public bucket (manifests, frames, `latest.json`, retention, Cache-Control) |
+| `config/forecast.yaml` (in `python/`) | The single source of truth: every model (name, source, region, leads, upstream field per standard variable, map layers), the standard variables archived, and the map's layers (derivation, scale, value encoding) |
+| `models/uw_wrf/` | UW WRF: throttled and retrying async image download and run detection (`image_client.py`), fitting the pixel → WRF Lambert transforms (`georegistration`), annotation document schema |
+| `raster.py` | A grid's footprint and int16 value codes, shared by the archive and the map |
 | `logging.py` | `get_logger`, `configure_logging`, `log_duration` |
 | `migrations/` (in `python/`) | One-off storage migrations run by hand (`just py-migrate <name>`); see its README |
 
@@ -81,16 +77,21 @@ Match the surrounding code. Specifically:
 - **Async server, blocking libraries.** boto3, rasterio, httpx-sync and PIL work
   is blocking: call it through `asyncio.to_thread` from async code, as
   `annotation_service.py` and `server/jobs.py` do.
-- **One server, one exporter.** Annotation edits are serialized by an in-process
-  `asyncio.Lock` in the server. The export runs in a separate process
-  (`upslope export-loop`, the `exporter` Fly process group) that shares only the
-  bucket with the server. Exactly one of each runs (`--ha=false`): two exporters
-  would race on manifests. The archiver (`upslope archive-loop`, the `archiver`
-  group) is likewise the one writer of `archive/`. Don't add designs that assume
-  multiple workers.
-- **The export is async; its blocking work goes to threads.** Sources and the
-  driver are async and models run concurrently, so code reached from a source
-  may run in several threads at once (guard shared caches; avoid
+- **One server, one sync.** Annotation edits are serialized by an in-process
+  `asyncio.Lock` in the server. Model runs are synced by a separate process
+  (`upslope sync-loop`, the `sync` Fly process group) that shares only the
+  buckets with the server: it's the one writer of `archive/` (private bucket) and
+  `forecasts/` (public bucket). Exactly one of each runs (`--ha=false`): two syncs
+  would race on indexes and manifests. Don't add designs that assume multiple
+  syncs.
+- **Upstream data is read once.** A gridded run is read from its source only to
+  archive it; its map frames are drawn from the archived copy, never from the
+  upstream again.
+- **The sync is async; heavy work goes to worker processes, blocking I/O to
+  threads.** Archiving a run and drawing frames run in a spawned process pool
+  (`sync/workers.py`): what they're given and return must pickle, and should be
+  paths and small values, not arrays. Upstream checks and storage calls run in
+  threads, models concurrently (guard shared caches; avoid
   `warnings.catch_warnings`, which isn't thread-safe). Every upstream request
   needs a timeout.
 - **Conditional writes.** Draft saves use ETag `If-Match` / `If-None-Match` so a
@@ -154,7 +155,7 @@ See `webapp/STYLE.md`.
 - All colors come from CSS variables in `webapp/src/styles/tokens.css` (`--up-*`). Never hard-code hex/rgb/hsl/oklch in components, SCSS partials or chart configs.
 - Only typeface: Geist via `var(--up-font)`. No monospace fonts anywhere; use `font-variant-numeric: tabular-nums` (class `.tnum`) for aligned numbers.
 - Chart series colors come from `modelColor(model)` in `webapp/src/theme/charts.ts`, keyed by model id, never by index.
-- Map colormaps and legends come from the exporter's scales (`python/upslope/models/dynamical/scales.py`, design ramps in OKLCH); status UI from `statusColor(level)` or Bootstrap's contextual classes, which `bootstrap-theme.scss` maps onto the status tokens.
+- Map colormaps and legends come from the sync's scales (`python/upslope/sync/scales.py`, design ramps in OKLCH); status UI from `statusColor(level)` or Bootstrap's contextual classes, which `bootstrap-theme.scss` maps onto the status tokens.
 - Prefer stock Bootstrap components; theme them via the `--bs-*` mapping in `webapp/src/styles/bootstrap-theme.scss` rather than per-component overrides.
 - Every UI change must look right in both `data-bs-theme="dark"` and `"light"`.
 - New color needs? Add a token to `tokens.css` (both themes) and document it in `webapp/STYLE.md` first.

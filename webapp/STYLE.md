@@ -63,8 +63,8 @@ headless browser or `rsvg-convert`).
 
 ## Map colormaps
 
-The exporter colors map frames and writes their legends into manifests
-(`python/upslope/models/dynamical/scales.py`); the webapp only draws the legends
+The sync colors map frames and writes their legends into manifests
+(`python/upslope/sync/scales.py`); the webapp only draws the legends
 it's given. Temperature (a continuous ramp, sampled every 2 °F, legend drawn as a
 gradient) and snowfall (discrete bins, extended past 18 in to 24, 36 and 48+) use
 the design ramps, written in OKLCH there. Images that bring their own colors (UW

@@ -59,12 +59,13 @@ On phones (narrower than Bootstrap's `sm`, 576px) there is no navbar: the map
 fills the screen, and its ⋮ menu has **Model runs** (with the status dot) and
 **Settings** instead. The other pages still work by URL.
 
-The dot beside the gear (blue while a run is coming in, amber if a layer has
-stalled, red on errors, from `/fx/status` refreshed every minute,
-`src/forecast/status.ts`) opens `RunStatusDialog` from any page: a collapsible
-section per model, all collapsed when it opens, each with a summary badge in
-its header; expanded, it shows the latest complete run, the newest run with a
-progress bar and state per layer, links to preview it, and every kept run.
+The dot beside the gear (green when every model synced, blue while the sync is
+checking, amber if it's overdue or skipped a model, red if a model failed, from
+`/fx/status` refreshed every minute, `src/forecast/status.ts`) opens
+`RunStatusDialog` from any page: when the sync last checked, then a collapsible
+section per model, all collapsed when it opens, each with a summary badge in its
+header; expanded, it shows the latest run, what the last check did (runs
+archived and drawn, warnings, errors) and every kept run.
 
 ## Where the data comes from
 
@@ -88,7 +89,7 @@ with-env {VITE_PROXY_TARGET: "https://upslope.fly.dev"} { just web-dev }
 
 ## Forecast map
 
-`/map` overlays `upslope export-web` output on a MapLibre GL map. It needs a
+`/map` overlays the sync's map frames on a MapLibre GL map. It needs a
 MapTiler API key in the repo-root `.env.local` (gitignored; see `.env.example`), which
 `just` loads into the environment for `just web-dev` and `just web-build`:
 
@@ -110,25 +111,30 @@ default. Switching models keeps the valid time, not the forecast hour, since
 models' runs start at different times. Switching models or variables also keeps
 the map where it is; it zooms to the new layer's domain only when that doesn't
 cover the center of the view. `/map/<model>/<variable>` URLs are
-unchanged. By default each model's latest complete run is shown. `?run=2026-10-29T00Z`
-shows that run instead (any run kept in storage, a week by default), with a
+unchanged. By default each model's latest run is shown. `?run=2026-10-29T00Z`
+shows that run instead (any run kept in storage, two days by default), with a
 banner linking back to the latest; an unknown run lists the available ones.
-`?run=in-progress` previews each model's newest run while it's still being
-published: only the frames exported so far are shown (the controls say e.g.
-"41 of 45 frames"), and the page reloads the manifests every 3 minutes to pick
-up new ones.
+Runs are published once complete, so there's nothing to preview while one is
+coming in.
 
 The basemap is MapTiler's `hybrid` style (satellite imagery with roads and
-place names). Frames are drawn as a MapLibre `image` source from their
-four corner coordinates, beneath the basemap's labels, in MapLibre's flat
-Web Mercator projection, to match the EPSG:3857 registration, with a burnt-orange outline
-around the frames' data (the manifest's `extent`: the source grid's edges in
-its native projection; the image's corners for layers exported before it). The **3D terrain** setting adds
+place names). Each frame is a PMTiles archive of 512 px WebP tiles in Web
+Mercator (see `python/README.md`), drawn as a MapLibre raster source through the
+`pmtiles://` protocol (`src/forecast/tiles.ts`), beneath the basemap's labels,
+with a burnt-orange outline around the frames' data (the manifest's `extent`:
+the source grid's edges in its native projection). The **3D terrain** setting adds
 MapTiler's terrain RGB tiles (1.5× exaggeration) and MapLibre's default sky, drapes the basemap and forecast over
 it, but never tilts the camera: the map looks straight down until you ctrl-drag
-or right-drag to tilt and rotate. All of a layer's
-frames are preloaded; playback advances one frame every 2 s by default
-(0.25–4 s, set in Settings) and skips frames that are still loading. Space
+or right-drag to tilt and rotate.
+
+Tiles are read a tile at a time with range requests, through one byte cache that
+MapLibre and the prefetcher share. Once the frame shown has drawn (and again
+after the map moves), the tiles in view are prefetched for every frame of the
+layer, in playback order from the current one and a few at a time, so the next
+frames arrive first; the progress bar under the controls follows it. Playback
+keeps the frame shown and the next two as map layers, flipping which one is
+visible, and advances one frame every 2 s by default (0.25–4 s, set in
+Settings), skipping frames whose tiles aren't fetched yet. Space
 plays/pauses, ←/→ step, and [ / ] lower and raise the overlay's opacity in 10%
 steps (also the −/+ buttons; it's not a slider, so it isn't mistaken for the
 timeline). The controls show each frame's valid time (the layer's `initialized`
@@ -140,17 +146,13 @@ variable picker holds extra actions, shown only when there are any (on phones,
 always: it stands in for the navbar). On phones the panel docks at the bottom,
 above the scale bar.
 
-Layers with a `legend` in their manifest (colors chosen by the export, not an
+Layers with a `legend` in their manifest (colors chosen by the sync, not an
 upstream image) show it bottom left (top left on phones), with the model's
-`attribution`. Layers with value files (`values`; see `python/README.md`) show
-the value under the cursor in a tooltip, or under a tap on touch screens
-(`src/forecast/frameValues.ts`). geotiff.js decodes the value files; it loads in
-the background once the page has loaded and the browser is idle
-(`src/forecast/valueDecoder.ts`), so it doesn't slow the page but is ready for
-the first hover. A layer's lookup file is fetched as the layer is shown, and the
-current frame's value file the first time the cursor is over it; the recent 64
-are kept for playback. The value is interpolated between the model's grid cells
-around the cursor, as the image's colors are. **Annotate this frame**, in the ⋮
+`attribution`. Layers with value tiles (`values`; see `python/README.md`) show
+the value under the cursor in a tooltip, or under a tap on touch screens: the
+value tile under the point is fetched the first time it's needed and decoded
+exactly (no color management or premultiplied alpha), and the recent 64 are
+kept for playback (`valueAt` in `src/forecast/tiles.ts`). **Annotate this frame**, in the ⋮
 menu, appears only to admins and for layers with an annotation maptype (UW WRF).
 
 ### Point forecasts
@@ -226,7 +228,7 @@ someone else changed the draft first.
 - The fit card shows the maptype's mean error against its threshold, which can
   be changed there; the table shows each point's error.
 - **Publish** shows every maptype's fit, takes an optional note, and reports
-  threshold warnings. The next export check (every 15 minutes) uses the published annotations.
+  threshold warnings. The next sync check (every 15 minutes) uses the published annotations.
 - **History** lists published versions and restores one into the draft;
   **Discard changes** resets the draft to what is published.
 

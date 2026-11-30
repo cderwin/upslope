@@ -1,134 +1,100 @@
 # upslope
 
-The exporter, server and command-line tooling: UW WRF images georegistered with
-hand-placed annotations, and dynamical.org models rendered from gridded data.
+The sync, server and command-line tooling: every forecast model's runs archived for point forecasts and drawn
+into map frames, and UW WRF images placed with hand-placed annotations.
 
 ```sh
-uv run upslope check-layers        # check every configured layer's images exist upstream (--model, --run)
-uv run upslope export-web          # one export check of every model (or -m MODEL; --no-frame-limit); uploads WebPs + manifest.json to storage
-uv run upslope export-loop         # the exporter: a check every 15 min, forever (--interval, --run-immediately)
+uv run upslope sync                # one sync check of every model (or -m MODEL; --force): archive new runs, draw maps
+uv run upslope sync-loop           # the sync: a check every 15 min, forever (--interval, --run-immediately, --workers)
+uv run upslope serve               # API server and webapp (doesn't sync)
+uv run upslope archive-check -m hrrr_3km     # read and standardize a run of a gridded model (--run, -o DIR to keep the store)
+uv run upslope archive-dem                   # build and publish the elevation model (-o DIR to keep it local; --bounds)
+uv run upslope check-layers        # check every UW WRF layer's images exist upstream (--model, --run)
 uv run upslope registration-error  # per-maptype fit error, in meters (--draft, --snapshot DIR)
-uv run upslope serve               # API server and webapp (doesn't export)
 uv run upslope georegistration upload DIR    # load a snapshot into storage (draft + published)
 uv run upslope georegistration snapshot DIR  # save the published annotations to a directory
 uv run upslope georegistration promote-examples  # draft an image for each configured maptype with none (--hour, --dry-run)
-uv run upslope render-frame -m gfs_0.25 -l surface-temp --hour 24 out.webp  # preview a dynamical.org frame
-uv run upslope archive-check -m hrrr_3km     # read and standardize a run of an archived model (--run, -o DIR to keep the store)
-uv run upslope archive-run                   # one archive check of every model (or -m MODEL; --force)
-uv run upslope archive-loop                  # the archiver: a check every 15 min, forever (--interval, --run-immediately)
-uv run upslope archive-dem                   # build and publish the elevation model (-o DIR to keep it local; --bounds)
 ```
 
 `registration-error` reads the annotations published in storage;
 pass `--snapshot ../dev/georegistration` to use the repo's snapshot instead.
 
-## Models config
+## Config
 
-`config/models.yaml` lists the variables layers can show, the forecast models
-and, for each, the image layers to export (`upslope/models/config.py`):
+`config/forecast.yaml` (`upslope/config.py`; comments at its top say what every field means) is the single
+source of truth for every model, what's archived from it and what the map shows of it:
 
 ```yaml
+defaults:                    # settings models take unless they set their own
+  region: [-127, 41.5, -113, 50]   # west, south, east, north: the area gridded models keep and draw
+  start_times: [0, 6, 12, 18]
+  keep_runs: 8               # newest complete runs kept, archived and on the map
+
+variables:                   # the standard variables archived; point forecasts show these
+  precipitation: {name: precipitation (water equivalent), units: mm, kind: sum, values: {step: 0.01, min: 0, max: 300}}
+
+layers:                      # what the map shows, in the order it lists them
+  3-hour-precip:             # in map URLs (/map/<model>/3-hour-precip); don't rename
+    {name: 3-hour precipitation, group: Precipitation, from: precipitation, derive: sum, hours: 3,
+     scale: precip_in, values: {step: 0.001, min: 0, max: 20}}
+  model-snow: {name: 3-hour model snowfall, group: Snow}   # image-only: no `from`, only UW WRF draws it
+
 default_model: uwwrf_4km     # the map's default model (see below)
 
-variables:                   # in the order the map lists them
-  - {id: 3-hour-precip, name: 3-hour precipitation, group: Precipitation}
-
 models:
-  - id: uwwrf_4km            # in map URLs and storage keys; don't rename
-    name: UW WRF 4km         # display only
-    source: {kind: uw_wrf}   # where frames come from (the default)
-    # attribution: ...       # optional credit shown with the model's frames
-    start_times: [0, 12]     # UTC initialization hours
-    retention_days: 7
-    layers:
-      - id: 3-hour-precip    # a variable; in map URLs (/map/uwwrf_4km/3-hour-precip); don't rename
-        url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/wa_pcp3.{hour:02d}.0000.gif
-        hours: {first: 6, last: 120}   # step defaults to 3, first to 0
-        maptype: washington  # annotations to georegister with
+  - id: hrrr_3km             # in map URLs and storage keys; don't rename
+    name: HRRR               # display only, on the map and in point forecasts
+    source: {kind: dynamical, dataset: noaa-hrrr-forecast-48-hour-virtual}
+    attribution: ...         # credit shown with the model's frames and point forecasts
+    terrain: {field: geopotential_height_surface}
+    leads: [{last: 48, step: 1}]
+    variables:               # standard variable <- upstream field (and conversion)
+      precipitation: {fields: [total_precipitation_run_total_surface], derive: run_total}
+    map:
+      layers: [3-hour-precip]          # or {id, hours} to draw other hours than the model's
+  - id: uwwrf_4km
+    name: UW WRF 4km
+    source: {kind: uw_wrf}             # images placed with the annotations; nothing archived
+    start_times: [0, 12]
+    keep_runs: 14
+    map:
+      layers:
+        - id: 3-hour-precip
+          url: https://a.atmos.washington.edu/wrfrt/data/{init:%Y%m%d%H}/images_d3/wa_pcp3.{hour:02d}.0000.gif
+          hours: {first: 6, last: 120}   # step defaults to 3, first to 0
+          maptype: washington            # annotations to place the images with
 ```
 
-A layer's `id` is a variable's, and it takes the variable's `name` (layers
-don't set one). Layers with the same id, from any models, are one variable on
-the map: the viewer picks a variable, under its `group` heading, and then a
-model among those that have it. `default_model` is the model the map opens on,
-and switches to when the viewer's model lacks the variable they pick, unless
-they've chosen a default model of their own in the map's settings. Layers that
-show different things (e.g. 3- and 6-hour precipitation) need different
-variables. Renaming a variable changes no frames, so nothing is re-exported.
+A model's map layers are the map's choices: the viewer picks a layer (one of `layers`, under its `group` heading),
+then a model among those that show it. `default_model` is the model the map opens on, and switches to when the
+viewer's model lacks the layer they pick, unless they've chosen a default model of their own in the map's
+settings. A model without `map` is archived for point forecasts only (IFS and NBM today).
 
-`url` takes exactly two fields: `{init}`, the run's initialization time (a UTC
-datetime, so give it a strftime format), and `{hour}`, the forecast hour. The
-file is validated when it loads (ids, templates, hour ranges, start times), so a
-mistake fails at startup. After editing it, run `upslope check-layers` to request
-every layer's every hour from the newest complete run.
+A gridded layer is drawn `from` archived variables, with one of a few derivations: `value`; `wind_speed` from u
+and v; `sum`, a sum variable's amounts over the last `hours` hours; and `accumulated`, a sum variable's amounts
+since the run started. Its `scale` (`upslope/sync/scales.py`) sets its colors and display units, and `values`
+how its numbers are stored for the map's value readout: int16 steps of `step` in the scale's units, clamped to
+`min`..`max` (`(max - min) / step` at most 65534). A model draws a layer at every lead time it can (a 3-hour sum
+needs a lead time 3 hours earlier, so 6-hourly AIFS shows 6-hour precipitation), or at `map.hours`.
 
-### dynamical.org models
+A UW WRF layer's `url` takes exactly two fields: `{init}`, the run's initialization time (a UTC datetime, so give
+it a strftime format), and `{hour}`, the forecast hour.
 
-Models with `source: {kind: dynamical, dataset: <id>}` are rendered from a
-gridded dataset in [dynamical.org's catalog](https://dynamical.org/catalog/)
-instead of downloaded as images (`upslope/models/dynamical/`):
-
-```yaml
-  - id: gfs_0.25
-    name: GFS 0.25°
-    source: {kind: dynamical, dataset: noaa-gfs-forecast-virtual}
-    region: [-127, 41.5, -113, 50]   # west, south, east, north: the area rendered
-    attribution: NOAA NWS NCEP GFS data processed by dynamical.org ... (CC BY 4.0).
-    start_times: [0, 6, 12, 18]
-    layers:
-      - id: 3-hour-precip
-        field: {derive: change, variables: [total_precipitation_run_total_surface], hours: 3}
-        scale: precip_in            # colors and display units (models/dynamical/scales.py)
-        hours: {first: 3, last: 240}
-```
-
-`field` is a dataset variable, or a derivation: `wind_speed` from u and v
-components, `change` (a run total's growth over `hours`, e.g. precipitation),
-`rate_sum` (a rate averaged since the previous step, summed over `hours`) and
-`freezing_level` (missing, zero or negative heights, at or below sea level, as
-0). Values are converted from the variable's `units` to the scale's.
-
-Every variable a dynamical.org layer shows needs `values` in the `variables`
-list, which sets how its numbers are stored for the map's value readout:
-
-```yaml
-variables:
-  - {id: surface-temp, name: Surface temperature, group: Temperature, values: {step: 0.1, min: -80, max: 140}}
-```
-
-They're stored as int16 steps of `step`, in the display units of the layers'
-scale (°F here), with values outside `min`..`max` clamped; `(max - min) / step`
-must be at most 65534, and every dynamical.org layer of the variable must use
-scales with the same units. Changing it re-exports the variable's layers.
-
-Each check looks the dataset's Icechunk repository up in the STAC catalog
-(`https://stac.dynamical.org/<id>/collection.json`; store URLs are versioned, so
-they're never hard-coded) and opens it once, as one snapshot. Virtual datasets
-point at the upstream GRIB files in NOAA's and ECMWF's open-data buckets, which
-are read anonymously and decoded with `gribberish`. A frame is the region's
-window of the native grid (lat/lon or projected) at one forecast hour, plus a
-two-cell margin, warped to Web Mercator (bilinear, upsampled to about 600 px
-across for coarse grids) and colored with the scale; its values are exported,
-on the native grid, as the frame's value file (below). An hour counts as published once `temperature_2m` has
-data over the region (unwritten chunks read as NaN), so frames of a run appear as
-the model publishes them.
-
-`upslope check-layers -m <model>` checks each layer's variables, hours and units
-against the live dataset and lists hours not published yet;
-`upslope render-frame` writes one frame as a lossless WebP, without uploading it.
+The file is validated when it loads (ids, references between sections, units a scale can show, hours a layer can
+be drawn at, URL templates), so a mistake fails at startup. Whether an upstream really has a field is checked
+against live data: `upslope archive-check -m <model>` for a gridded model, `upslope check-layers` for UW WRF's
+images.
 
 ## Georegistration
 
 The UW WRF plots are drawn on the model's native grid, a Lambert conformal conic
 projection on a 6370 km sphere (WPS namelist: `truelat1=30`, `truelat2=60`,
 `stand_lon=-121`; see `WRF_LAMBERT_CRS` in `georegistration.py`). Because each
-plot is axis-aligned with that grid, the export fits only a scale and offset per
+plot is axis-aligned with that grid, the sync fits only a scale and offset per
 axis for each map type from the published annotations (pixel -> Lambert meters;
-see below), then warps
-every frame to Web Mercator (EPSG:3857) with nearest-neighbour resampling, so the
-palette survives. Pixels outside the warped frame get an unused palette index as
-nodata. Mercator is what MapLibre renders image overlays in, so a frame's four
-corners place it exactly.
+see below), then draws every image's tiles in Web Mercator (EPSG:3857) with
+nearest-neighbour resampling, so the palette survives. Pixels outside the image
+get an unused palette index, drawn transparent.
 
 Each map type needs at least two control points; with three or more,
 `registration-error` reports genuine residuals (geodesic meters at the control
@@ -142,7 +108,7 @@ edited through the admin API (the webapp's `/annotation` page):
 | Key | Contents |
 | --- | --- |
 | `draft.json` | The shared working copy every edit goes to |
-| `published.json` | What the export georegisters with |
+| `published.json` | What the sync places UW WRF images with |
 | `history/<time>Z-r<rev>.json` | Every published version, with its note; never deleted |
 | `images/<maptype>/<image>.gif` | Annotated images; never changed or deleted |
 
@@ -151,9 +117,9 @@ A document (`upslope/models/uw_wrf/georegistration_document.py`) holds landmarks
 images, each with at most one pixel annotation per landmark, plus a
 `fit_threshold_m`. Every change to the draft increases its `revision`.
 Publishing copies the draft to `published.json` (keeping its revision) and to
-history. Each run manifest records the revision it was georegistered with, and
-the export redoes the runs it follows when the revision changes, so a publish
-takes effect at the next check (every 15 minutes).
+history. Each UW WRF run manifest records the revision it was placed with, and
+the sync redraws the newest run when the revision changes, so a publish takes
+effect at the next check (every 15 minutes).
 
 `upslope/annotation_service.py` applies changes: they are serialized by a lock
 (the server runs on one machine) and saved with S3 conditional writes, so a
@@ -162,7 +128,7 @@ can't be fitted (fewer than two control points), a configured layer's maptype
 has no annotations, or an annotation names an unknown landmark. A maptype whose
 mean fit error exceeds its threshold only produces a warning.
 
-A new maptype in `config/models.yaml` therefore blocks publishing until it is
+A new maptype in `config/forecast.yaml` therefore blocks publishing until it is
 annotated. `upslope georegistration promote-examples` adds a frame (hour 6 by
 default) from the first layer using each configured maptype that has no images
 in the draft; annotate it on the `/annotation` page, then publish. Maptypes that
@@ -183,7 +149,7 @@ accept `If-Match: "<revision>"` to fail with 412 if the draft has moved on.
 | `PUT`/`DELETE /draft/maptypes/{m}/images/{i}/annotations/{point}` | A landmark's pixel on an image (`{pixel_x, pixel_y, replaces?}`) |
 | `DELETE /draft/maptypes/{m}/images/{i}` | Remove an image from the draft |
 | `PUT /draft/maptypes/{m}/fit-threshold` | `{meters}` (or `null`) |
-| `GET /sources`, `POST /draft/images` | Promote a forecast frame `{model, variable, hour}` (model and layer ids) from the model's latest complete run |
+| `GET /sources`, `POST /draft/images` | Promote a UW WRF image `{model, variable, hour}` (model and layer ids) from the model's latest complete run |
 | `GET /images/{m}/{i}` | Image bytes |
 | `GET /draft/fit` | Fit error per maptype, image and point |
 | `POST /publish` | `{revision, note?}` -> `{history, warnings}` |
@@ -195,70 +161,64 @@ accept `If-Match: "<revision>"` to fail with 412 if the draft has moved on.
 `images/`) for tests and the local stack, which uploads it into MinIO on first
 start. Production never reads it.
 
-## Web export
+## The sync
 
-`export-web` runs the whole pipeline (`ForecastDriver`) for each configured
-model: the model's source (`upslope/models/source.py`; `models/uw_wrf/source.py`
-and `models/dynamical/source.py`) renders each frame as a Web Mercator GeoTIFF
-(for UW, by downloading the image and georegistering it), and the driver
-converts it to a lossless WebP (nodata becomes transparent; method 4, since
-higher efforts cost far more time for little gain) and uploads it to the
-S3/Tigris bucket. A model exports at most 400 frames per check
-(`upslope/export_loop.py`), so a backlog takes a few checks without holding up the others;
-`export-web --no-frame-limit` exports all of it at once. It
-reads storage settings from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`AWS_ENDPOINT_URL_S3`, `BUCKET_NAME` (the private bucket, which annotations are
-read from), `PUBLIC_BUCKET_NAME` (the public bucket forecasts are written to) and, optionally, `AWS_REGION`. Put them in
-the repo-root `.env.local` (gitignored; see `.env.example`); `just py-export`,
-`just py-export-loop` and `just py-serve` load it.
+`sync-loop` (`upslope/sync/loop.py`) runs a check every 15 minutes, on the clock (`--interval`), and also at
+startup with `--run-immediately`. It's its own process, apart from the server: in production the `sync` Fly
+process group, on its own machine, so syncing never slows down requests (`fly.toml`); locally, `just up`'s `sync`
+service. Exactly one may run, since two would race on indexes, manifests and retention; deploys pass
+`--ha=false`. It's the only writer of `archive/` (private bucket) and `forecasts/` (public bucket). `sync` runs
+one check and exits; both read storage settings from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+`AWS_ENDPOINT_URL_S3`, `BUCKET_NAME` (the private bucket: annotations and the archive), `PUBLIC_BUCKET_NAME` (the
+public bucket the map's forecasts go to) and, optionally, `AWS_REGION`. Put them in the repo-root `.env.local`
+(gitignored; see `.env.example`); `just py-sync-once`, `just py-sync-loop` and `just py-serve` load it.
 
-### The exporter
+Each check, per model (`upslope/sync/driver.py`, three models at a time):
 
-`export-loop` (`upslope/export_loop.py`) runs a check every 15 minutes, on the
-clock (`--interval`), and also at startup with `--run-immediately`. It's its
-own process, apart from the server: in production the `exporter` Fly process
-group, on its own machine, so exporting never slows down requests (`fly.toml`).
-Exactly one exporter may run, since two would race on manifests and retention;
-deploys pass `--ha=false`. The two processes share only storage.
+1. **Gridded models** (dynamical.org, Open-Meteo) walk their runs within `lookback_hours` (48), newest first,
+   until `keep_runs` are accounted for, archiving the ones missing (see [Forecast archive](#forecast-archive)).
+   Only complete runs are synced: dynamical.org's when `temperature_2m` has data at the last kept lead time,
+   Open-Meteo's when the run's `meta.json` exists.
+2. The newest archived run is then drawn into map frames from the local copy just written (or, if it was archived
+   in an earlier check, a copy downloaded from the archive), so upstream data is read once for both point
+   forecasts and the map. It's drawn again only if the map doesn't show it as the config would draw it now
+   (each layer's `fingerprint`).
+3. **UW WRF models** have nothing to archive: their newest run whose every layer's last hour is published is drawn
+   from UW's images, downloaded from the run's own directory (`wrfrt/data/<YYYYMMDDHH>/`; UW's `timeindep/` copy
+   is overwritten in place mid-run and mixes two runs), and placed with the published annotations. A layer whose
+   maptype has no annotations is left out, with a warning. Without published annotations the models are skipped.
+4. A drawn run's frames are uploaded, then its manifest; then `latest.json` points at it, and runs beyond the
+   model's `keep_runs` are deleted (never the one `latest.json` names). The model's entry in `index.json` is
+   refreshed.
 
-The pipeline is async. Every model is checked concurrently, each in its own
-task, while a model's runs, layers and hours go in order. Blocking work
-(reading datasets, georegistering, image encoding, storage) runs in worker
-threads (16 of them), with at most 3 dynamical.org frames rendered (or latest
-runs looked up) at once. Each dynamical.org dataset is opened under its own
-lock, so a slow upstream holds up only the models that read it. Nothing stops
-the loop:
+The heavy steps run in worker processes (`upslope/sync/workers.py`, started with `spawn`, one per CPU or
+`--workers`): archiving a run, and drawing a gridded layer (every hour of it) or a UW WRF image. They take and
+return paths and small values, so arrays never cross a process boundary. Checking upstreams and storage happens
+in threads. Nothing stops the loop:
 
 - a model that fails is reported failed and the others carry on;
-- a model that takes over 40 minutes is stopped, and a check over 45
-  (`--check-timeout`). What they exported is kept, and the next check resumes;
+- a model still going after 40 minutes is reported failed and skipped until its work (which can't be stopped)
+  finishes, and a check over 45 minutes is stopped (`CHECK_TIMEOUT`). What finished is kept;
 - any other error is logged and recorded in the status.
 
 Every request has a timeout:
 
 - UW: 30 s, 10 s to connect;
-- dynamical.org: 60 s per read and 180 s per operation, with Icechunk's own
-  retries;
+- dynamical.org: 60 s per read and 180 s per operation, with Icechunk's own retries;
+- Open-Meteo: per request, with whole files downloaded to disk;
 - storage (boto3): 60 s, with standard retries.
 
-Requests to UW, a single modest server, go through a shared throttle: at most
-2 at once, started at least 0.2 s apart. Throttle and retries are in
-`models/uw_wrf/image_client.py`.
+Requests to UW, a single modest server, go through a shared throttle: at most 2 at once, started at least 0.2 s
+apart (`models/uw_wrf/image_client.py`). 429, 5xx responses and connection errors are retried up to 4 tries, with
+exponential backoff (2 s, 4 s, 8 s, with jitter, capped at 30 s) and honoring `Retry-After`; a 429 or 503 also
+holds back every other UW request for the backoff.
 
-- 429, 5xx responses and connection errors are retried up to 4 tries, with
-  exponential backoff (2 s, 4 s, 8 s, with jitter, capped at 30 s) and honoring
-  `Retry-After`.
-- A 429 or 503 also holds back every other UW request for the backoff.
-- A 404 is never retried: it means the hour isn't published yet.
+Log lines of a check are tagged `[check N]`, and a model's lines also `[<model id>]`, so one check or model can be
+followed through the interleaved logs. A check ends with a summary line: runs archived and drawn, failed and
+skipped models.
 
-Log lines of a check are tagged `[check N]`, and a model's lines also `[<model
-id>]`, so one check or model can be followed through the interleaved logs. A
-check ends with a summary line: frames exported, failed and skipped models,
-and frames to retry.
-
-As each check starts and finishes, the exporter writes
-`forecasts/export-status.json` (`ExportStatus` in `models/manifest.py`). The
-server reports it at `/fx/status`:
+As each check starts and finishes, the sync writes `forecasts/status.json` (`SyncStatus` in
+`upslope/sync/manifest.py`). The server reports it at `/fx/status`:
 
 ```json
 {
@@ -272,186 +232,142 @@ server reports it at `/fx/status`:
   "consecutive_failures": 1,
   "error": null,
   "models": [
-    { "id": "gfs_0.25", "state": "ok", "frames": 9, "error": null, "layer_errors": [], "seconds": 41.2 },
-    { "id": "uwwrf_4km", "state": "failed", "frames": 0, "error": "HTTP 503", "layer_errors": [], "seconds": 102.5 }
+    { "id": "hrrr_3km", "state": "ok", "archived": ["2026-11-08 06Z"], "drawn": "2026-11-08 06Z", "frames": 382,
+      "error": null, "warnings": [], "seconds": 141.2 },
+    { "id": "uwwrf_4km", "state": "failed", "archived": [], "drawn": null, "frames": 0, "error": "HTTP 503",
+      "warnings": [], "seconds": 102.5 }
   ]
 }
 ```
 
-- `state` is `running`, `ok`, or `failed` (the check as a whole, or some
-  model).
-- A model's `state` is `ok`, `skipped` (e.g. no annotations are published) or
-  `failed`. Its `layer_errors` are frames that failed and are retried at the
-  next check; they don't fail the model.
-- `overdue_after` is when to suspect the exporter is stuck or down: the
-  running check's time limit, or 10 minutes after the next check is due.
+- `state` is `running`, `ok`, or `failed` (the check as a whole, or some model).
+- A model's `state` is `ok`, `skipped` (still busy from an earlier check, or no annotations are published) or
+  `failed`. `warnings` say what was left out (variables an upstream lacks, lead times off the axis, missing
+  terrain, UW WRF layers the annotations can't place).
+- `overdue_after` is when to suspect the sync is stuck or down: the running check's time limit, or 10 minutes
+  after the next check is due.
 
-Each check follows every run of each model from its latest complete run onward, oldest
-first, downloading from the run's own directory (for UW,
-`wrfrt/data/<YYYYMMDDHH>/`; UW's `timeindep/` copy is overwritten in place
-mid-run and mixes two runs). Each layer resumes after its newest exported hour
-and downloads hours until one returns 404, which means it isn't published yet.
-Any other failure (a timeout, a 5xx, an image that won't decode) is recorded on
-the layer and retried at the next check. So frames of a run in progress appear
-as UW publishes them, and a run becomes the latest once every layer has its
-last hour. A model that fails outright (e.g. UW unreachable while looking for
-runs) doesn't stop the others. Before any run is complete (a new deploy, or a
-config whose hours UW doesn't publish), every run in the model's 48-hour lookback
-is followed.
+### Map frames
+
+A frame is a [PMTiles](https://github.com/protomaps/PMTiles) archive of 512 px lossless WebP tiles in Web
+Mercator (`upslope/sync/tiles.py`), from zoom 0 to the zoom whose pixels are about as fine as the grid (at least
+6, so a coarse grid is interpolated smoothly; at most 9). Each zoom is drawn straight from the source grid:
+gridded fields bilinearly at and beyond the grid's resolution and averaged below it, then colored with the
+layer's scale; UW WRF images nearest-neighbour, keeping their palette. Tiles with nothing on them are left out (a
+frame with nothing at all keeps one transparent tile). The map reads a frame a tile at a time with HTTP range
+requests, so it loads only the tiles in view, at the zoom it shows.
+
+A gridded frame also has value tiles, for the map's readout: a PMTiles archive at the frame's deepest zoom only,
+drawn nearest-neighbour so each pixel is a model cell's own number. A pixel with alpha 0 has no data; otherwise its
+red and green channels hold a 16-bit code `n = r * 256 + g`, and the value is `(n - 32768) * scale + offset` in
+the legend's units (`values` in the manifest).
 
 ### Storage layout
 
-Runs live under `forecasts/` in the public bucket (`PUBLIC_BUCKET_NAME`), laid
-out like open-meteo's
-[`data_spatial/`](https://github.com/open-meteo/open-data#data-organization).
-Browsers read it directly, at `PUBLIC_DATA_URL`, so nothing else ever goes in it:
-annotations stay in the private bucket (`BUCKET_NAME`), which only the server and
-exporter read.
+Runs live under `forecasts/` in the public bucket (`PUBLIC_BUCKET_NAME`), laid out like open-meteo's
+[`data_spatial/`](https://github.com/open-meteo/open-data#data-organization). Browsers read it directly, at
+`PUBLIC_DATA_URL`, so nothing else ever goes in it: annotations and the archive stay in the private bucket
+(`BUCKET_NAME`), which only the server and the sync read.
 
 | Key | Contents |
 | --- | --- |
-| `forecasts/export-status.json` | The exporter's health: its last check's outcome, per model (above) |
-| `forecasts/index.json` | Every model's `latest.json`, `in-progress.json` and retained runs in one object, for `/fx/status` (below) |
-| `forecasts/<model>/latest.json` | The newest complete run: `{model, initialized, path, updated_at}` |
-| `forecasts/<model>/in-progress.json` | The newest run that has started, and each layer's progress (below) |
+| `forecasts/status.json` | The sync's health: its last check's outcome, per model (above) |
+| `forecasts/index.json` | Every map model's `latest.json` and kept runs in one object, for `/fx/status` (below) |
+| `forecasts/<model>/latest.json` | The newest drawn run: `{model, initialized, path, updated_at}` |
 | `forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/manifest.json` | The run's layers and frames (below) |
-| `forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/<YYYY-MM-DDTHHMM>-<digest>.webp` | Frames (lossless WebP), named by valid time (UTC) and content (and `...-<digest>.values.tif` value files, and each layer's `lookup-<digest>.tif`) |
+| `forecasts/<model>/<YYYY>/<MM>/<DD>/<HHMM>Z/<layer>/<YYYY-MM-DDTHHMM>-<digest>.pmtiles` | A frame's tiles, named by valid time (UTC) and content (and `...-<digest>.values.pmtiles`, its value tiles) |
 
-Frames are named by the first 16 hex digits of their content's SHA-256, so a
-re-exported frame gets a new name and a cached one is never stale. They're
-uploaded with `Cache-Control: public, max-age=31536000, immutable`. The JSON
-files are rewritten in place and uploaded with `Cache-Control: no-cache`, so
-browsers revalidate them with their ETags every time. Frames a re-export
-replaced stay until their run is deleted. (Frames exported before the names had
-digests keep their old names, which nothing writes again.)
+Frames are named by the first 16 hex digits of their content's SHA-256, so a redrawn frame gets a new name and a
+cached one is never stale. They're uploaded with `Cache-Control: public, max-age=31536000, immutable`. The JSON
+files are rewritten in place and uploaded with `Cache-Control: no-cache`, so browsers revalidate them with their
+ETags every time.
 
-`index.json` (`ForecastIndex` in `models/manifest.py`) exists so the server
-reads one object instead of listing every frame of every model to find its
-runs. As each model's check finishes, the exporter re-reads that model's
-pointers and runs from storage and rewrites the index if its entry changed, so
-the index can't drift from the files; the per-model files stay the source of
-truth.
+`index.json` (`ForecastIndex`) exists so the server reads one object instead of listing every frame of every model
+to find its runs. As each model's check finishes, the sync re-reads that model's pointer and runs from storage and
+rewrites the index if its entry changed, so the index can't drift from the files; the per-model files stay the
+source of truth.
 
-A run's manifest is rewritten as its frames arrive, after the frames are
-uploaded, and `latest.json` points at a run only once it's complete, so a reader
-following the pointers never finds a missing file. `latest.json` never moves to
-an older run.
+A run's manifest is written after its frames are uploaded, and `latest.json` points at it only then, so a reader
+following the pointers never finds a missing file. `latest.json` never moves to an older run.
 
-`in-progress.json` is rewritten at every check, so it also shows when the
-exporter last looked (`checked_at`), and keeps pointing at the newest run once
-it's complete:
-
-```json
-{
-  "model": "uwwrf_4km",
-  "initialized": "2026-10-29T12:00:00+00:00",
-  "path": "2026/10/29/1200Z",
-  "checked_at": "2026-10-29T15:45:03+00:00",
-  "layers": [
-    { "id": "surface-temp", "last_hour": 120, "available_hour": 42,
-      "progressed_at": "2026-10-29T15:30:11+00:00", "error": null, "error_at": null }
-  ]
-}
-```
-
-A run is exported again when its layers no longer match what the
-config and annotations would produce. Each manifest layer records its
-`fingerprint` (`LayerConfig.fingerprint()`: its URL template, hours and maptype,
-not its name) and the manifest records the annotation revision. A publish
-re-exports every layer; a config change re-exports only the layers it changed;
-a renamed layer only rewrites the manifest. This applies to the latest run and
-any newer ones being followed. Production also checks at startup
-(`export-loop --run-immediately`), so a deploy that changes `config/models.yaml`
-takes effect right away.
-
-After each check, runs initialized more than the model's `retention_days`
-(7 by default) ago are deleted, except the ones `latest.json` and
-`in-progress.json` point at.
-`georegistration/` is never touched.
+A run is drawn again when its layers no longer match what the config (and, for UW WRF, the annotations) would
+produce. Each manifest layer records its `fingerprint` (`MapLayer.fingerprint`: the frame format, the layer's
+derivation, scale, value encoding and hours, and for a gridded model the archive's fingerprint, or for UW WRF its
+URL template and maptype; not its name), and the manifest records the annotation revision. This applies to the
+newest run; older runs keep what they were drawn with until they're deleted. Production also checks at startup
+(`sync-loop --run-immediately`), so a deploy that changes `config/forecast.yaml` takes effect right away.
 
 #### The public bucket
 
 The public bucket needs public read, and a CORS rule allowing `GET` and `HEAD`
-from the app's origin (and `http://localhost:5173` for the dev server), exposing
-`ETag`: the map fetches manifests and frames cross-origin. Locally, `just up`
-creates an anonymously readable `upslope-data-public` bucket in MinIO.
+from the app's origin (and `http://localhost:5173` for the dev server), with the
+`Range` request header, exposing `ETag`, `Content-Range` and `Content-Length`:
+the map fetches manifests and frame tiles cross-origin, by range. Locally,
+`just up` creates an anonymously readable `upslope-data-public` bucket in MinIO.
 
 ### Migrations
 
-When the export format changes, a one-off script in `migrations/` converts the
-runs already in the bucket, so the webapp only ever reads one format. They're
-run by hand (`just py-migrate <name>`), alongside the running exporter; see
-[`migrations/README.md`](migrations/README.md) for how they stay out of its way.
+When the map's format changes, a one-off script in `migrations/` converts (or
+deletes) the runs already in the bucket, so the webapp only ever reads one
+format. They're run by hand (`just py-migrate <name>`), alongside the running
+sync; see [`migrations/README.md`](migrations/README.md) for how they stay out
+of its way.
 
 ### Run manifest
 
 ```json
 {
-  "model": "uwwrf_4km",
-  "name": "UW WRF 4km",
+  "model": "hrrr_3km",
+  "name": "HRRR",
   "initialized": "2026-10-29T00:00:00+00:00",
-  "registration_revision": 12,
-  "updated_at": "2026-10-29T06:02:10+00:00",
+  "registration_revision": null,
+  "updated_at": "2026-10-29T02:02:10+00:00",
   "layers": [
     {
       "id": "surface-temp",
       "name": "Surface temperature",
-      "maptype": "washington",
       "fingerprint": "3f9c0d6e1a2b4c5d",
-      "hours": [0, 3, 6, ...],
-      "dimensions": [958, 919],
-      "coordinates": [[lon, lat], ...],
-      "frames": [{ "hour": 6, "valid": "2026-10-29T06:00:00+00:00", "path": "surface-temp/2026-10-29T0600.webp", "values": null }, ...],
-      "legend": null,
-      "values": null,
-      "extent": [[lon, lat], ...]
+      "hours": [0, 1, 2, ...],
+      "bounds": [-127.3, 41.2, -112.6, 50.3],
+      "minzoom": 0,
+      "maxzoom": 6,
+      "extent": [[lon, lat], ...],
+      "frames": [{ "hour": 6, "valid": "2026-10-29T06:00:00+00:00",
+                   "tiles": "surface-temp/2026-10-29T0600-<digest>.pmtiles",
+                   "values": "surface-temp/2026-10-29T0600-<digest>.values.pmtiles" }, ...],
+      "maptype": null,
+      "legend": {"units": "°F", "stops": [...], "decimals": 0, "continuous": true, "ticks": [...]},
+      "values": {"scale": 0.1, "offset": 30}
     }
   ],
-  "attribution": null
+  "attribution": "NOAA NWS NCEP HRRR data processed by dynamical.org ..."
 }
 ```
 
-`hours` lists every hour the layer is published for. `dimensions` is
-`[width, height]` in pixels. `coordinates` are the image's top-left, top-right,
-bottom-right and bottom-left corners. `extent` outlines where the frames have
-data: the source grid's edges (the UW image, or a dynamical.org dataset's
-window) in their native projection, 16 points to an edge, clockwise from the
-top-left, without the nodata the warp leaves around them; the map draws it. It's
-missing from layers exported before it was recorded until their next frame.
-Frame paths are relative to the run's
-folder. `registration_revision` is null for models whose source has no
-annotations.
+`hours` lists every hour the layer has a frame for. `bounds` (west, south, east, north, in degrees), `minzoom` and
+`maxzoom` say where its tiles are; the map stretches the `maxzoom` tiles when zoomed in further. `extent` outlines
+where the frames have data: the source grid's edges (the UW image, or the model's window of its grid) in their
+native projection, 16 points to an edge, clockwise from the top-left; the map draws it. Frame paths are relative
+to the run's folder. `registration_revision` is the annotations' revision for UW WRF models, and null for others;
+`maptype` likewise.
 
-Layers whose colors the export chooses (rather than an upstream image with its
-own legend, like UW's) also have:
+Gridded layers also have:
 
 - `legend`: `{"units": "°F", "stops": [{"value": 32, "color": "#ffffff"}, ...], "decimals": 0,
-  "continuous": false, "ticks": null}`; each color applies from its value up to the
-  next stop's. A scale sampled finely along a ramp (temperature, every 2 °F) is
-  `continuous`: the map draws its legend as a gradient labelled at `ticks`.
-  Temperature and snowfall use the webapp's design ramps, written in OKLCH and
-  converted to hex (`oklch_ramp` in `models/dynamical/scales.py`).
-- `values`: `{"scale": 0.1, "offset": 30, "lookup": "surface-temp/lookup-<digest>.tif", "lookup_step": 8}`,
-  for layers whose variable sets `values` in the config. Each frame's `values`
-  names its value file beside it (`surface-temp/2026-10-29T0600-<digest>.values.tif`):
-  a single-band int16 GeoTIFF (deflate, 256-cell tiles) on the model's native
-  grid, where code `n` is no data when -32768, else the value
-  `n * scale + offset` in the legend's units (GDAL reads it as values: the file
-  carries the scale, offset and units). The layer's `lookup` is a two-band
-  float32 GeoTIFF mapping display pixels to that grid: sample `(i, j)` is the
-  grid column and row (continuous, corner-based) at image pixel
-  `(i * lookup_step, j * lookup_step)`. The map interpolates the lookup, then
-  the grid cells around the result, to show the value under the cursor, with
-  no projection math of its own.
+  "continuous": false, "ticks": null}`; each color applies from its value up to the next stop's. A scale sampled
+  finely along a ramp (temperature, every 2 °F) is `continuous`: the map draws its legend as a gradient labelled
+  at `ticks`. Temperature and snowfall use the webapp's design ramps, written in OKLCH and converted to hex
+  (`oklch_ramp` in `upslope/sync/scales.py`).
+- `values`: `{"scale": 0.1, "offset": 30}`, how the frames' value tiles store numbers (see
+  [Map frames](#map-frames)).
 
-`attribution` is the model's `attribution` from the config (credit a license
-requires), shown on the map.
+`attribution` is the model's `attribution` from the config (credit a license requires), shown on the map.
 
 ### Forecast API
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /fx/status` | Each configured model's `layers` (variable ids), `latest` run, `in_progress` run and retained `runs` (`{initialized, path}`); the `variables` (`{id, name, group}`) and `default_model` from the config; and the exporter's health (`export`, `export_overdue`), from memory; refreshed in the background every minute |
+| `GET /fx/status` | Each map model's `layers` (layer ids), `latest` run and kept `runs` (`{initialized, path}`); the `variables` (the layers the map shows, `{id, name, group}`) and `default_model` from the config; and the sync's health (`sync`, `sync_overdue`), from memory; refreshed in the background every minute |
 | `GET /fx/point?lat=&lon=` | Every archived model's forecast at a point, for charts comparing models (below). Options: `elevation` (metres, instead of the DEM's), `interpolate=true`, `models` and `variables` (comma-separated ids) |
 
 #### Point forecasts
@@ -512,60 +428,36 @@ each model's forecast with Open-Meteo's for the same model at the same
 elevation: `uv run scripts/benchmark_point_api.py` from `python/`.
 
 `data_url` is where the webapp loads manifests
-(`<data_url>/<model>/<run path>/manifest.json`) and frames (their paths are
+(`<data_url>/<model>/<run path>/manifest.json`) and frame tiles (their paths are
 relative to the run's folder) from: `PUBLIC_DATA_URL`, the public bucket's
 `forecasts/`. The server won't start without it.
 
-`in_progress` adds `checked_at`, `complete` and, per configured layer, `name`,
-`available_hour`, `last_hour`, `progressed_at`, `error` and a `state` the server
-derives: `complete`; `waiting` for the next hour; `stalled` when an incomplete
-layer has gained no frame for 2 hours (`STALL_AFTER`; a layer with no frames is
-measured from the run's first frame); or `error` when the last attempt failed
-(it's retried at the next check).
+The server builds the status from `index.json` and `status.json`, which a
+background task re-reads every 60 seconds with their ETags, so a request never
+waits on storage and an unchanged file costs one small request. Until the sync
+first writes the index (in a new bucket), no runs are listed. With the index
+written once per model check, a running check's progress shows up when that
+model finishes.
 
-The server builds the status from `index.json` and `export-status.json`, which
-a background task re-reads every 60 seconds with their ETags, so a request
-never waits on storage and an unchanged file costs one small request. Until
-the exporter first writes the index (in a new bucket), no runs are listed. With
-the index written once per
-model check, a running check's progress shows up when that model finishes.
-
-`export` is `export-status.json` (see [The exporter](#the-exporter)), or null if
-the exporter has never run. `export_overdue` is true once `export.overdue_after`
-has passed without a newer status: the exporter is stuck or down.
+`sync` is `status.json` (see [The sync](#the-sync)), or null if the sync has
+never run. `sync_overdue` is true once `sync.overdue_after` has passed without a
+newer status: the sync is stuck or down.
 
 ## Forecast archive
 
-The archiver keeps the newest runs of each model in `config/archive.yaml` as
-Zarr v3 stores in the private bucket, all in one standard form: the same
-variable names, units, accumulation conventions and encoding, whether a run
-came from dynamical.org or Open-Meteo's open data. The server answers point
-forecasts (`/fx/point`) from them; the map may use them later. The design, the
-chunking benchmarks and the size estimates are in
+The sync keeps the newest runs of each gridded model as Zarr v3 stores in the private bucket, all in one
+standard form: the same variable names, units, accumulation conventions and encoding, whether a run came from
+dynamical.org or Open-Meteo's open data. The server answers point forecasts (`/fx/point`) from them, and the map's
+frames are drawn from them. The design, the chunking benchmarks and the size estimates are in
 [`docs/zarr_architecture.md`](../docs/zarr_architecture.md).
 
-`archive-loop` (`upslope/archive/loop.py`) runs a check every 15 minutes in its
-own process: the `archiver` Fly process group, separate from the server and the
-exporter, and `just up`'s `archiver` service. Exactly one may run (`--ha=false`):
-it's the only writer under `archive/`. `just py-archive` runs one check against
-the S3 settings in `.env.local`.
-
-### Config
-
-`config/archive.yaml` (`upslope/archive/config.py`, comments at its top) lists:
-
-- `variables`: the standard variables, by id: units, `kind` (`instant`, or a
-  `sum` or `mean` over the interval ending at each lead time) and `values`
-  (int16 steps, as for map layers).
-- `defaults`: the chunk shape (`chunks: {leads, rows, cols}`), the shard size
-  in grid cells (`shards: {rows, cols}`), `keep_runs` (8) and `runs_per_check` (2).
-- `models`: each model's `source` (`{kind: dynamical, dataset}` or
-  `{kind: openmeteo, domain}`), `region`, `start_times`, `leads` (the lead-time
-  axis every run is stored with) and `variables`: for each standard variable,
-  the upstream field(s) and how they're converted (`derive`: `run_total`,
-  `rate`, `reset_6h_mean`, `run_total_mean`, `grid_wind_u/v`,
-  `speed_direction_u/v`, `freezing_level`). A model may override `chunks`,
-  `shards` and `keep_runs`, and gives its `terrain` (below).
+The config's `variables` are the standard variables (units, `kind`: `instant`, or a `sum` or `mean` over the
+interval ending at each lead time, and `values`: int16 steps). Each gridded model gives its `source`
+(`{kind: dynamical, dataset}` or `{kind: openmeteo, domain}`), `region`, `leads` (the lead-time axis every run is
+stored with) and `variables`: for each standard variable, the upstream field(s) and how they're converted
+(`derive`: `run_total`, `rate`, `reset_6h_mean`, `run_total_mean`, `grid_wind_u/v`, `speed_direction_u/v`,
+`freezing_level`). `defaults` give the chunk shape (`chunks: {leads, rows, cols}`), the shard size in grid cells
+(`shards: {rows, cols}`), `keep_runs` (8) and `runs_per_check` (2), which a model may override.
 
 Each model's `terrain` is its surface height, stored with every run so point
 forecasts can adjust temperatures from the model's surface to a point's
@@ -582,30 +474,22 @@ its terrain, from the live source and reports missing fields, units that don't
 convert, lead times off the axis, and each variable's range; it writes nothing
 to storage.
 
-### Checks
+### Archiving
 
-Each check, per model (two at a time, each in a thread):
+In each sync check, per gridded model:
 
-1. Walk the model's runs within `lookback_hours` (48), newest first, until
-   `keep_runs` are accounted for. A run already archived under the current
-   config is kept; one archived under an older config (its `fingerprint`
-   differs) or not yet archived is archived once its source has it complete:
-   dynamical.org, when `temperature_2m` has data at the last kept lead time;
-   Open-Meteo, when the run's `meta.json` exists. At most `runs_per_check`
-   are archived per check, so a backlog fills over a few checks.
-2. Archiving a run reads each variable's upstream fields over the region (a
-   dynamical.org variable at every lead time at once; an Open-Meteo file
-   downloaded whole and cropped), standardizes it (`archive/conversions.py`),
-   and writes it to a local store one variable at a time, then the model's
-   terrain. A variable whose field the source lacks, or terrain that can't be
-   read, is left out and reported in the status.
-3. The store is uploaded, the run is listed in the model's `index.json`, and
-   runs beyond `keep_runs` are dropped from the index and then deleted. Run
-   folders the index doesn't list (from an archive that stopped part way) are
-   deleted.
-
-A model taking longer than 40 minutes is reported as failed; its thread can't
-be stopped, so the model is skipped until it finishes.
+1. Walk the model's runs within `lookback_hours` (48), newest first, until `keep_runs` are accounted for. A run
+   already archived under the current config is kept; one archived under an older config (its `fingerprint`
+   differs) or not yet archived is archived once its source has it complete. At most `runs_per_check` are
+   archived per check, so a backlog fills over a few checks.
+2. Archiving a run (`upslope/archive/run.py`, in a worker process) reads each variable's upstream fields over the
+   region (a dynamical.org variable at every lead time at once; an Open-Meteo file downloaded whole and cropped),
+   standardizes it (`archive/conversions.py`), and writes it to a local store one variable at a time, then the
+   model's terrain. A variable whose field the source lacks, or terrain that can't be read, is left out and
+   reported in the status. A region reaching past the model's grid is cut to it (`archive/window.py`).
+3. The store is uploaded, the run is listed in the model's `index.json`, and runs beyond `keep_runs` are dropped
+   from the index and then deleted. Run folders the index doesn't list (from an archive that stopped part way)
+   are deleted.
 
 ### Elevation model
 
@@ -630,7 +514,6 @@ publish it; `--bounds W S E N` builds a smaller area.
 
 | Key (private bucket) | Contents |
 | --- | --- |
-| `archive/status.json` | The archiver's last check: `state`, `check`, times, and each model's `state`, archived `runs`, `warnings` and `error` |
 | `archive/<model>/index.json` | The model's runs, newest first: `{init_time, fingerprint, archived_at, variables}` |
 | `archive/<model>/runs/<YYYYMMDDTHH>.zarr/` | One run (below) |
 | `archive/dem/index.json` | The current elevation model build: `{build, built_at, bounds, cells}` (cells by source) |

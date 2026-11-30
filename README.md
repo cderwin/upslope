@@ -1,9 +1,10 @@
 # upslope
 
-Georegistered mountain weather forecasts. upslope downloads the University of
-Washington WRF forecast plots as they're published, warps them onto a real map projection
-using hand-placed control points, and serves them as an animated overlay on a
-MapLibre map.
+Mountain weather forecasts. upslope archives each new run of several forecast
+models (HRRR, RRFS, GFS, ECMWF, HRDPS, NBM) for point forecasts, draws their
+maps, places the University of Washington WRF forecast plots on a real map
+projection using hand-placed control points, and serves it all as animated
+overlays on a MapLibre map.
 
 The core of the project is the **Python backend** in `python/`. The Vue webapp in
 `webapp/` is a thin client over it.
@@ -11,30 +12,33 @@ The core of the project is the **Python backend** in `python/`. The Vue webapp i
 ## How it works
 
 ```
-UW WRF plots (GIF)          annotations in S3 (control points)
+dynamical.org, Open-Meteo     UW WRF plots (GIF) + annotations (control points)
         │                              │
         ▼                              ▼
-  upslope export-loop ─ fit + warp to Web Mercator ── WebP frames + manifest.json ─► public bucket
-                                                                                       │      │
-  upslope serve (Litestar) ◄── index.json, export-status.json ─────────────────────────┘      │
-    ├── /fx/status      each model's latest and retained runs, the exporter's health and      │
-    │                   data_url, where the browser loads manifests and frames from ◄─────────┘
-    ├── /fx/point       every archived model's forecast at a point (from the newest runs, kept on local disk)
+  upslope sync-loop ── each complete run, read once ──┬─► archive/ (Zarr runs) ─► private bucket ─┐
+                                                       └─► PMTiles frames + manifest.json ─► public bucket
+                                                                                       │      │  │
+  upslope serve (Litestar) ◄── index.json, status.json ────────────────────────────────┘      │  │
+    ├── /fx/status      each model's latest and kept runs, the sync's health and              │  │
+    │                   data_url, where the browser loads manifests and tiles from ◄───────────┘  │
+    ├── /fx/point       every archived model's forecast at a point (newest runs, on local disk) ◄─┘
     ├── /admin/...      annotation editing API (bearer token)
     ├── /health
     └── /               built webapp (/map, /annotation)
 ```
 
-- **Export pipeline** (`upslope/models/`): downloads each configured layer,
-  fits a pixel → Lambert-conformal transform per map type from the published
-  control points, reprojects every frame to EPSG:3857, and uploads lossless WebPs plus a
-  `manifest.json`.
+- **Config** (`python/config/forecast.yaml`, `upslope/config.py`): the single
+  source of truth for every model, the variables archived from it and the layers
+  the map shows of it.
+- **Sync** (`upslope/sync/`, `upslope sync-loop`): a separate process, on its own
+  Fly machine, that checks every model for new complete runs every 15 minutes.
+  A gridded run is read from its source once: archived as Zarr (`upslope/archive/`)
+  for point forecasts, then drawn from that copy into map frames, a PMTiles
+  archive of WebP tiles per frame. UW WRF plots are placed with a pixel →
+  Lambert-conformal transform per map type, fitted from the published control
+  points. It shares only the buckets with the server, and records its health in
+  `forecasts/status.json`, which `/fx/status` reports.
 - **Server** (`upslope/server/`): a Litestar process that serves the API and webapp.
-- **Exporter** (`upslope/export_loop.py`, `upslope export-loop`): a separate
-  process, on its own Fly machine, that checks every model for new frames every
-  15 minutes, following runs as they're published. It shares only the bucket
-  with the server, and records its health in `forecasts/export-status.json`,
-  which `/fx/status` reports.
 - **Annotations** (`upslope/annotation_service.py`, `upslope/clients/annotations.py`):
   a versioned draft/publish workflow stored in S3, edited through the admin API
   and the webapp's `/annotation` page.
@@ -47,8 +51,8 @@ are in [`python/README.md`](python/README.md). The webapp is documented in
 
 | Path | Contents |
 | --- | --- |
-| `python/` | The `upslope` package: CLI, export pipeline, server, tests (uv project) |
-| `python/config/models.yaml` | Forecast models and the image layers to export from each |
+| `python/` | The `upslope` package: CLI, sync, archive, server, tests (uv project) |
+| `python/config/forecast.yaml` | Every model, the variables archived from it and the layers the map shows |
 | `dev/georegistration/` | Annotation snapshot for tests and the local stack (never deployed) |
 | `webapp/` | Vite + Vue 3 + TypeScript front end |
 | `justfile` | Every common task; run `just` to list them |
@@ -69,9 +73,9 @@ just py-test                 # run the backend tests (no network or credentials 
 ### Run the full stack locally
 
 ```sh
-just up        # MinIO + server; seeds annotations from dev/georegistration and exports at startup
+just up        # MinIO + server + sync; seeds annotations from dev/georegistration and syncs at startup
                # map: http://localhost:8000/map   admin token: upslope-local-admin
-just watch     # the same, but rebuild the server and exporter whenever you edit their source
+just watch     # the same, but rebuild the server and sync whenever you edit their source
 just logs      # follow logs
 just reset     # stop and wipe MinIO so the next `up` starts fresh
 just clean     # remove the old upslope images each rebuild leaves behind (they fill Docker's disk)
@@ -83,7 +87,7 @@ just clean     # remove the old upslope images each rebuild leaves behind (they 
 cd python
 uv run upslope --help
 uv run upslope registration-error --snapshot ../dev/georegistration
-just py-export                                     # full export against the bucket in .env.local
+just py-sync-once -m hrrr_3km                      # one sync check against the buckets in .env.local
 just py-serve                                      # server against the bucket in .env.local
 ```
 
@@ -96,7 +100,7 @@ All settings come from the environment (see [`.env.example`](.env.example)):
 | Variable | Used for |
 | --- | --- |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION`, `BUCKET_NAME` | S3/Tigris storage; `BUCKET_NAME` is the private bucket, for annotations |
-| `PUBLIC_BUCKET_NAME` | The publicly readable bucket the exporter writes forecasts to (required) |
+| `PUBLIC_BUCKET_NAME` | The publicly readable bucket the sync writes map forecasts to (required) |
 | `PUBLIC_DATA_URL` | Where browsers load forecast files from: the public bucket's `forecasts/` (required) |
 | `ADMIN_TOKEN` | Bearer token for `/admin` and the annotation page; unset disables them |
 | `VITE_MAPTILER_KEY` | MapTiler API key for the map's basemap and terrain, baked into the webapp at build time |
@@ -115,12 +119,12 @@ Backend tests use an in-memory S3 stand-in (`python/tests/conftest.py`) and the
 ## Deployment
 
 Production runs on Fly.io: one always-on web machine (it serializes annotation
-edits with an in-process lock) and one exporter machine (`fly.toml`).
+edits with an in-process lock) and one sync machine (`fly.toml`).
 
 ```sh
 fly storage create                # once: provisions Tigris and sets the AWS_* secrets
 fly secrets set ADMIN_TOKEN=...   # once
-# once: the public forecasts bucket (public read, CORS for GET/HEAD from the app's origin; see python/README.md)
+# once: the public forecasts bucket (public read, CORS for GET/HEAD with Range from the app's origin; see python/README.md)
 fly secrets set PUBLIC_BUCKET_NAME=upslope-data-public PUBLIC_DATA_URL=https://upslope-data-public.t3.tigrisfiles.io/forecasts
 ```
 

@@ -1,7 +1,7 @@
 # Self-hosted Zarr forecast archive
 
 Reference for upslope's own archive of gridded forecast data: per-run Zarr stores in our bucket, written from
-upstream model data in a standard schema, read by point forecasts and (optionally) the map exporter. This
+upstream model data in a standard schema, read by point forecasts and drawn into the map's frames. This
 describes the architecture and why it is shaped this way; it is not a work plan. Numbers come from benchmarks
 run on 2026-11-23 (see [Benchmarks](#benchmarks)); re-measure before relying on them for a decision.
 
@@ -34,7 +34,7 @@ flowchart LR
         OMR[Open-Meteo<br/>data_run .om]
         OMS[Open-Meteo<br/>data_spatial .om]
     end
-    subgraph archiver["archiver process (the only writer)"]
+    subgraph sync["sync process (the only writer)"]
         ING[ingest: crop region,<br/>standardize, encode]
     end
     subgraph private["private bucket"]
@@ -50,19 +50,18 @@ flowchart LR
     ING --> VIEW
     RUNS --> PT[server: point forecasts]
     VIEW --> PT
-    RUNS --> MAP[exporter: map frames]
+    RUNS --> MAP[sync: map frames]
 ```
 
-- **Ingest** runs in its own process, the archiver (`upslope archive-loop`, the `archiver` Fly process group),
-  apart from the exporter so decoding model data never delays map frames. It is the only writer to the archive;
-  everything else only reads it. (It may later be folded into the exporter, if the map renders from the
-  archive.)
+- **Ingest** runs in its own process, the sync (`upslope sync-loop`, the `sync` Fly process group), which also
+  draws each model's newest run into map frames from the copy it just archived, so upstream data is read once.
+  It is the only writer to the archive; everything else only reads it.
 - **Each model run is its own Zarr v3 store.** It is written once and never changed, then published by
   listing it in the model's `index.json`.
 - **A virtual Icechunk repository per model** combines that model's runs into one
   `(init_time, lead_time, y, x)` dataset without copying data.
 - The archive lives in the **private bucket** (`BUCKET_NAME`). Browsers never read it; the server answers point
-  requests, and the exporter renders map frames into the public bucket as it does today.
+  requests, and the sync draws map frames from it into the public bucket.
 
 ## Sources
 
@@ -116,14 +115,13 @@ later the map) are written against.
   checked to be on the same grid. It's kept in each run, not a separate static store, so it always matches the run's
   grid and needs no lifecycle of its own; it costs well under 1 MB per run. A land mask is still planned.
 - **Encoding:** int16 values in fixed steps per variable, decoded with CF `scale_factor` (and `_FillValue`
-  -32768 for missing data). This is the same idea as the `values: {step, min, max}` of `config/models.yaml`, and
+  -32768 for missing data). This is the same idea as the `values: {step, min, max}` of a map layer in `config/forecast.yaml`, and
   Open-Meteo stores its data the same way. Blosc zstd level 5 with byte shuffle. The measured size is 0.5–0.7
   bytes per value, almost independent of chunk layout.
 
 ## Storage layout
 
 ```
-archive/status.json                           the archiver's last check
 archive/<model>/index.json                    the model's runs, newest first (the newest is its latest run)
 archive/<model>/runs/<YYYYMMDDTHH>.zarr/      one run (Zarr v3, consolidated metadata)
     zarr.json                                 group attrs: model, init_time, source, config fingerprint,
@@ -173,7 +171,7 @@ Things the numbers show:
   chunks are only 12.5 KB, but a whole-region read decodes about 2,600 of them, and zarr-python's per-chunk
   overhead dominates (450 ms on a laptop CPU, with no network at all).
 - **Whole-run reads cost about the same in every layout:** 250–500 ms per variable. Rendering every frame of a
-  run (what the exporter does today) is cheap in every layout.
+  run (what the sync does to draw a map) is cheap in every layout.
 - **Coarse global models don't care.** For IFS 0.25° (35 × 57 cells, 85 leads) every layout is under 40 ms
   warm.
 - **Larger regions:** at CONUS scale, a single shard per variable becomes about 1 GB for HRRR. Shard spatially
@@ -287,7 +285,7 @@ At CONUS scale, HRRR alone is about 11× larger (1.9M cells, about 1 GB per run)
     shard files (`upslope/archive/shards.py`): shard indexes are loaded once per run, then one `pread` and one Blosc
     decode per inner chunk. zarr-python's per-call overhead was about 85% of a 45–90 ms read per model; read
     directly, HRRR takes about 6 ms and GFS about 13 ms. Arrays in any other layout fall back to zarr.
-- **Map** (exporter, optional): read one shard per variable for the run (all leads in one or two requests), then
+- **Map** (the sync): read one shard per variable for the run (all leads in one or two requests), then
   render frames as today. Exporting reads upstream once (ingest) instead of once per frame.
 - **Comparing runs**: read through the view (`init_time` × `lead_time`), or per run.
 

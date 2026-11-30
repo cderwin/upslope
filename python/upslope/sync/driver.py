@@ -318,7 +318,12 @@ class SyncDriver:
             return True  # never draw over a newer run
         if latest is None or latest.initialized != initialized:
             return False
-        manifest = await asyncio.to_thread(self.forecasts.read_manifest, model.id, initialized)
+        try:
+            manifest = await asyncio.to_thread(self.forecasts.read_manifest, model.id, initialized)
+        except Exception as e:
+            # an older format (the exporter's, say) is redrawn in the current one
+            logger.info("%s's manifest can't be read (%s); drawing it again", run_name(initialized), describe(e))
+            return False
         return up_to_date(manifest, layers, revision)
 
     # --- UW WRF models
@@ -327,6 +332,14 @@ class SyncDriver:
         assert self.images is not None
         layers = self.config.map_layers(model)
         initialized = await self.images.latest_complete_run(model, layers, self.now())
+        # a layer whose maptype has no annotations can't be placed: the others are drawn without it
+        placed = annotations.registration.domain_transforms
+        for layer in layers:
+            if layer.maptype not in placed:
+                status.warnings.append(f"{layer.id}: the published annotations have no maptype {layer.maptype!r}")
+        layers = [layer for layer in layers if layer.maptype in placed]
+        if not layers:
+            raise ValueError("the published annotations place none of the model's layers")
         if initialized is None:
             logger.info("no complete run yet")
             return

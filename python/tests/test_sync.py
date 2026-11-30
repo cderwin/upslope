@@ -344,3 +344,30 @@ def test_loop_survives_a_failing_check(memory_storage, public_storage, error) ->
     loop = SyncLoop(broken, now=lambda: NOW)
     status = asyncio.run(loop.run_check())
     assert status.state == "failed" and "boom" in status.error and status.consecutive_failures == 1
+
+
+def test_an_old_manifest_is_drawn_again(memory_storage, public_storage) -> None:
+    """At deploy time the latest runs have the exporter's manifests: the sync redraws them in the new format."""
+    store = ForecastStore(public_storage)
+    old = {"model": "test", "name": "Test", "initialized": RUN.isoformat(), "registration_revision": None,
+           "updated_at": RUN.isoformat(), "layers": [{"id": "surface-temp", "frames": [{"hour": 0, "path": "a.webp"}]}]}
+    public_storage.put_bytes(f"{store.run_prefix('test', RUN)}/manifest.json", json.dumps(old).encode(), "application/json")
+    public_storage.put_bytes("forecasts/test/latest.json", json.dumps(
+        {"model": "test", "initialized": RUN.isoformat(), "path": "2026/11/08/0000Z", "updated_at": RUN.isoformat()}).encode(), "application/json")
+    driver = make_driver(memory_storage, public_storage, config(gridded()), {"dynamical": FakeSource({RUN})})
+    status = asyncio.run(driver.run())[0]
+    assert status.state == "ok" and status.drawn == "2026-11-08 00Z"
+    assert manifest(public_storage, "test", RUN).layers[0].frames[0].tiles.endswith(".pmtiles")
+
+
+def test_uw_wrf_leaves_out_layers_the_annotations_cant_place(memory_storage, public_storage) -> None:
+    AnnotationStore(memory_storage).publish(read_snapshot(DEV_GEOREGISTRATION))
+    unplaced = MapLayerConfig("longwave", HourRange(last=3), "https://uw.example/{init:%Y%m%d%H}/olr.{hour:02d}.gif", "nowhere")
+    model = Model("uwwrf_4km", "UW WRF 4km", UwWrfSourceConfig(), [0, 12], 2, map=MapConfig([UW_LAYER, unplaced]))
+    layers = [*LAYERS, Layer("longwave", "Longwave", "Clouds")]
+    driver = make_driver(memory_storage, public_storage, config(model, layers=layers), {},
+                         annotations=AnnotationStore(memory_storage), images=FakeImages(RUN))
+    status = asyncio.run(driver.run())[0]
+    assert status.state == "ok" and status.drawn == "2026-11-08 00Z"
+    assert "longwave" in status.warnings[0] and "nowhere" in status.warnings[0]
+    assert [layer.id for layer in manifest(public_storage, "uwwrf_4km", RUN).layers] == ["surface-temp"]
