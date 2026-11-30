@@ -1,8 +1,16 @@
-# Nushell commands for working with upslope. Load with `use upslope.nu` from the repo root (or `use` its full
-# path from anywhere), then run e.g. `upslope logs exporter`. Every command works from any directory: paths are
+# Nushell commands for working with upslope: `use upslope`, then e.g. `upslope logs web`.
+#
+# `use upslope` finds this module when the repo's nushell/ folder is in NU_LIB_DIRS (e.g. in config.nu:
+# `const NU_LIB_DIRS = [... ~/Projects/upslope/nushell]`); without that, `use nushell/upslope` from the repo
+# root, or `use` the folder's full path from anywhere. Every command works from any directory: paths are
 # resolved against this file's location, not the current directory.
 
-const repo = path self .
+const repo = path self ../..
+
+# The commands: `upslope logs`, `upslope migrate`, `upslope ls` and `upslope cp`.
+export def main [] {
+    scope commands | where name starts-with "upslope " | select name description
+}
 
 # The process groups declared in fly.toml, for completion.
 def process-groups [] {
@@ -108,11 +116,11 @@ def machine-logs [app: string, machines: table, no_tail: bool, background: bool 
     }
 }
 
-# Show the Fly logs of a process group (web, exporter or archiver) in a TUI, or of every group in tabs.
+# Show the Fly logs of a process group (one of fly.toml's [processes]) in a TUI, or of every group in tabs.
 #
 # Follows new entries unless --no-tail is given. In the TUI, `/` searches (Esc clears), scrolling up pauses
 # following until you scroll back to the bottom, `[` / `]` switch tabs and `q` quits. --plain returns the
-# entries as records instead, for pipelines: `upslope logs exporter -n --plain | where message =~ ERROR`.
+# entries as records instead, for pipelines: `upslope logs web -n --plain | where message =~ ERROR`.
 export def logs [
     group?: string@process-groups   # Process group, as named under [processes] in fly.toml; omit for every group
     --no-tail (-n)                  # Show the recent logs instead of following
