@@ -77,7 +77,8 @@ export function selectRun(model: ModelStatus, runPath: string | null): RunRef | 
 export function runLayers(base: string, manifest: RunManifest, run: RunRef, model: ModelStatus): ForecastLayer[] {
   const layers: ForecastLayer[] = []
   for (const layer of manifest.layers) {
-    if (!layer.frames.length) continue
+    // a layer in an older format (no tile bounds; frames are images) shows nothing until the sync redraws its run
+    if (!layer.frames.length || !layer.bounds) continue
     layers.push({
       model: manifest.model,
       modelName: manifest.name,
