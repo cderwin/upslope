@@ -164,9 +164,10 @@ async function decode(data: ArrayBuffer): Promise<ValueTile> {
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
   const context = canvas.getContext('2d', { colorSpace: 'srgb' })!
   context.drawImage(bitmap, 0, 0)
-  const { data: pixels } = context.getImageData(0, 0, bitmap.width, bitmap.height)
-  bitmap.close()
-  return { width: bitmap.width, pixels }
+  const { width, height } = bitmap
+  const { data: pixels } = context.getImageData(0, 0, width, height)
+  bitmap.close() // its width and height read 0 from here on
+  return { width, pixels }
 }
 
 function valueTile(url: string, z: number, x: number, y: number): Promise<ValueTile | null> {
