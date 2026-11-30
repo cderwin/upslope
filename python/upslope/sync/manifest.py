@@ -93,17 +93,19 @@ class Legend:
 class ValueEncoding:
     """How a layer's value tiles store numbers.
 
-    Each frame's value tiles are a PMTiles archive of lossless WebP tiles at the layer's `maxzoom` only, on the same
-    tile grid as its map tiles. A pixel with alpha 0 has no data; otherwise its red and green channels hold a 16-bit
+    Each frame's value tiles are a PMTiles archive of lossless WebP tiles at one zoom (`zoom`, the grid's own
+    resolution), on the same tile grid as its map tiles. A pixel with alpha 0 has no data; otherwise its red and green channels hold a 16-bit
     code `n = r * 256 + g`, and the value is `(n - 32768) * scale + offset`, in the legend's units.
 
     Attributes:
         scale: Value of one code (the layer's quantization step).
         offset: Value of code 32768.
+        zoom: The zoom of the value tiles.
     """
 
     scale: float
     offset: float
+    zoom: int
 
 
 @define

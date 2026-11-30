@@ -34,9 +34,9 @@ logger = get_logger(__name__)
 # How often to look for new runs. Upstreams publish a run over an hour or more and only complete runs are synced,
 # so this bounds how late a run is synced after it completes; a check with nothing new costs a few small requests.
 DEFAULT_INTERVAL = timedelta(minutes=15)
-# Most time a check may take. Every request has its own timeout and each model its own limit; this catches anything
-# that still hangs.
-CHECK_TIMEOUT = timedelta(minutes=45)
+# Most time a check may take: a little past a model's own limit (MODEL_TIMEOUT). Every request has its own timeout;
+# this catches anything that still hangs.
+CHECK_TIMEOUT = timedelta(minutes=65)
 # How late a check may start or finish before the status calls the sync overdue
 OVERDUE_GRACE = timedelta(minutes=10)
 

@@ -66,7 +66,7 @@ UW_LAYER = MapLayerConfig("surface-temp", HourRange(last=3), "https://uw.example
 @pytest.fixture(autouse=True)
 def shallow_tiles(monkeypatch) -> None:
     """Draw tests' coarse grids only a few zooms deep: the pyramid itself is tested in test_tiles.py."""
-    monkeypatch.setattr("upslope.sync.tiles.MIN_MAX_ZOOM", 3)
+    monkeypatch.setattr("upslope.sync.tiles.MIN_FIELD_ZOOM", 3)
 
 
 def gridded(model_id: str = "test", source=None, keep_runs: int = 3, layers=("surface-temp", "3-hour-precip", "accumulated-precip"), **kwargs) -> Model:
@@ -172,7 +172,7 @@ def test_archives_complete_runs_and_draws_the_newest(memory_storage, public_stor
     temp, precip, accumulated = drawn.layers
     assert (temp.id, temp.hours, [f.hour for f in temp.frames]) == ("surface-temp", [0, 3, 6], [0, 3, 6])
     assert [f.hour for f in precip.frames] == [3, 6]  # a 3-hour sum starts at hour 3
-    assert temp.legend.units == "°F" and temp.values.scale == 0.1
+    assert temp.legend.units == "°F" and temp.values.scale == 0.1 and temp.values.zoom == 1  # 0.5° cells
     assert temp.minzoom == 0 and temp.maxzoom == 3 and temp.bounds[0] <= -126 and len(temp.extent) == 64
     assert all(frame.tiles.endswith(".pmtiles") and frame.values.endswith(".values.pmtiles") for frame in temp.frames)
     for frame in temp.frames:

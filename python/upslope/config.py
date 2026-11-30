@@ -41,7 +41,7 @@ DEFAULT_START_TIMES = (0, 6, 12, 18)
 DEFAULT_KEEP_RUNS = 8
 
 # The format map frames are written in; part of every layer's fingerprint, so a new format redraws every layer
-FRAME_FORMAT = "pmtiles-1"
+FRAME_FORMAT = "pmtiles-2"
 
 # The int16 codes a value may take; -32768 is left for no data
 INT16_CODES = 65535

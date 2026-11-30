@@ -12,13 +12,15 @@ from pyproj import CRS, Transformer
 from upslope.models.uw_wrf.georegistration import WRF_LAMBERT_CRS
 from upslope.raster import VALUES_NODATA, quantize
 from upslope.sync.tiles import (
-    MIN_MAX_ZOOM,
+    MIN_FIELD_ZOOM,
     TILE_SIZE,
     Source,
     encode_codes,
     mosaic_transform,
+    field_zoom,
     native_zoom,
     tile_range,
+    value_zoom,
     write_field_tiles,
     write_image_tiles,
     write_value_tiles,
@@ -60,6 +62,14 @@ def test_native_zoom_follows_the_grids_resolution() -> None:
     assert native_zoom(lambert) == 5  # 3 km, like HRRR
 
 
+def test_fields_are_drawn_a_zoom_past_their_grid_and_values_at_it() -> None:
+    x0, y0 = Transformer.from_crs("EPSG:4326", LAMBERT, always_xy=True).transform(-121.0, 46.5)
+    hrrr = Source(np.zeros((100, 100), dtype=np.float32), LAMBERT, Affine(3000, 0, x0, 0, -3000, y0), np.nan)
+    assert (field_zoom(hrrr), value_zoom(hrrr)) == (6, 5)
+    gfs = lat_lon_field()  # 0.25°: native zoom 2, drawn no shallower than MIN_FIELD_ZOOM
+    assert (field_zoom(gfs), value_zoom(gfs)) == (MIN_FIELD_ZOOM, 2)
+
+
 def test_tile_range_covers_bounds() -> None:
     cols, rows = tile_range((-20037508.34, -20037508.34, 20037508.34, 20037508.34), 1)
     assert (cols, rows) == (range(0, 2), range(0, 2))
@@ -76,19 +86,19 @@ def test_field_tiles_are_a_pyramid_of_the_colored_field(tmp_path: Path) -> None:
         return rgba
 
     tileset = write_field_tiles(tmp_path / "t.pmtiles", lat_lon_field(), colorize, "test")
-    # a coarse grid is drawn to at least MIN_MAX_ZOOM, so it's interpolated rather than stretched
-    assert (tileset.minzoom, tileset.maxzoom) == (0, MIN_MAX_ZOOM)
+    # a coarse grid is drawn to at least MIN_FIELD_ZOOM, so it's interpolated rather than stretched
+    assert (tileset.minzoom, tileset.maxzoom) == (0, MIN_FIELD_ZOOM)
     west, south, east, north = tileset.bounds
     assert abs(west + 126) < 0.05 and abs(east + 116) < 0.05 and abs(south - 44) < 0.05 and abs(north - 49) < 0.05
     header, tiles = read_tiles(tmp_path / "t.pmtiles")
-    assert (header["min_zoom"], header["max_zoom"]) == (0, MIN_MAX_ZOOM)
-    assert {z for z, _, _ in tiles} == set(range(MIN_MAX_ZOOM + 1))
+    assert (header["min_zoom"], header["max_zoom"]) == (0, MIN_FIELD_ZOOM)
+    assert {z for z, _, _ in tiles} == set(range(MIN_FIELD_ZOOM + 1))
     assert all(tile.shape == (TILE_SIZE, TILE_SIZE, 4) for tile in tiles.values())
-    assert list(pixel_at(tiles, MIN_MAX_ZOOM, -123.0, 46.5)) == [0, 0, 255, 255]  # west: cold
-    assert list(pixel_at(tiles, MIN_MAX_ZOOM, -118.0, 46.5)) == [255, 0, 0, 255]  # east: warm
-    assert pixel_at(tiles, MIN_MAX_ZOOM, -125.75, 48.75)[3] == 0  # the missing corner
+    assert list(pixel_at(tiles, MIN_FIELD_ZOOM, -123.0, 46.5)) == [0, 0, 255, 255]  # west: cold
+    assert list(pixel_at(tiles, MIN_FIELD_ZOOM, -118.0, 46.5)) == [255, 0, 0, 255]  # east: warm
+    assert pixel_at(tiles, MIN_FIELD_ZOOM, -125.75, 48.75)[3] == 0  # the missing corner
     # tiles with nothing on them aren't stored: at the deepest zoom the region is a few tiles, not the world's 4096
-    assert len([zxy for zxy in tiles if zxy[0] == MIN_MAX_ZOOM]) < 12
+    assert len([zxy for zxy in tiles if zxy[0] == MIN_FIELD_ZOOM]) < 12
 
 
 def test_value_tiles_hold_the_codes_exactly(tmp_path: Path) -> None:

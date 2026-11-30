@@ -197,8 +197,8 @@ return paths and small values, so arrays never cross a process boundary. Checkin
 in threads. Nothing stops the loop:
 
 - a model that fails is reported failed and the others carry on;
-- a model still going after 40 minutes is reported failed and skipped until its work (which can't be stopped)
-  finishes, and a check over 45 minutes is stopped (`CHECK_TIMEOUT`). What finished is kept;
+- a model still going after 60 minutes is reported failed and skipped until its work (which can't be stopped)
+  finishes, and a check over 65 minutes is stopped (`CHECK_TIMEOUT`). What finished is kept;
 - any other error is logged and recorded in the status.
 
 Every request has a timeout:
@@ -250,15 +250,17 @@ As each check starts and finishes, the sync writes `forecasts/status.json` (`Syn
 ### Map frames
 
 A frame is a [PMTiles](https://github.com/protomaps/PMTiles) archive of 512 px lossless WebP tiles in Web
-Mercator (`upslope/sync/tiles.py`), from zoom 0 to the zoom whose pixels are about as fine as the grid (at least
-6, so a coarse grid is interpolated smoothly; at most 9). Each zoom is drawn straight from the source grid:
+Mercator (`upslope/sync/tiles.py`). A gridded field's run from zoom 0 to one zoom past the one whose pixels are about
+as fine as its grid (so bilinear interpolation smooths its cells), but at least 4 (zoom 6 for HRRR and HRDPS, 4 for
+the 0.25° models); a UW WRF image's to its own resolution; never past 9. Every zoom deeper is 4x the pixels to draw
+over the whole region. Each zoom is drawn straight from the source grid:
 gridded fields bilinearly at and beyond the grid's resolution and averaged below it, then colored with the
 layer's scale; UW WRF images nearest-neighbour, keeping their palette. Tiles with nothing on them are left out (a
 frame with nothing at all keeps one transparent tile). The map reads a frame a tile at a time with HTTP range
 requests, so it loads only the tiles in view, at the zoom it shows.
 
-A gridded frame also has value tiles, for the map's readout: a PMTiles archive at the frame's deepest zoom only,
-drawn nearest-neighbour so each pixel is a model cell's own number. A pixel with alpha 0 has no data; otherwise its
+A gridded frame also has value tiles, for the map's readout: a PMTiles archive at one zoom, the grid's own
+resolution (`zoom` in the manifest's `values`), drawn nearest-neighbour so each pixel is a model cell's own number. A pixel with alpha 0 has no data; otherwise its
 red and green channels hold a 16-bit code `n = r * 256 + g`, and the value is `(n - 32768) * scale + offset` in
 the legend's units (`values` in the manifest).
 
@@ -337,7 +339,7 @@ of its way.
                    "values": "surface-temp/2026-10-29T0600-<digest>.values.pmtiles" }, ...],
       "maptype": null,
       "legend": {"units": "°F", "stops": [...], "decimals": 0, "continuous": true, "ticks": [...]},
-      "values": {"scale": 0.1, "offset": 30}
+      "values": {"scale": 0.1, "offset": 30, "zoom": 5}
     }
   ],
   "attribution": "NOAA NWS NCEP HRRR data processed by dynamical.org ..."
@@ -358,7 +360,7 @@ Gridded layers also have:
   finely along a ramp (temperature, every 2 °F) is `continuous`: the map draws its legend as a gradient labelled
   at `ticks`. Temperature and snowfall use the webapp's design ramps, written in OKLCH and converted to hex
   (`oklch_ramp` in `upslope/sync/scales.py`).
-- `values`: `{"scale": 0.1, "offset": 30}`, how the frames' value tiles store numbers (see
+- `values`: `{"scale": 0.1, "offset": 30, "zoom": 5}`, how the frames' value tiles store numbers, and their zoom (see
   [Map frames](#map-frames)).
 
 `attribution` is the model's `attribution` from the config (credit a license requires), shown on the map.

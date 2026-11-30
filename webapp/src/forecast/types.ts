@@ -108,13 +108,15 @@ export interface Legend {
 }
 
 /**
- * How a layer's value tiles store numbers (python `ValueEncoding`): lossless WebP tiles at the layer's `maxzoom`,
+ * How a layer's value tiles store numbers (python `ValueEncoding`): lossless WebP tiles at one zoom (`zoom`),
  * where a pixel with alpha 0 has no data and otherwise holds `n = red * 256 + green`, the value
  * `(n - 32768) * scale + offset`.
  */
 export interface ValueEncoding {
   scale: number
   offset: number
+  /** The zoom the value tiles are at (the grid's own resolution). */
+  zoom: number
 }
 
 /** python `RunLayer`. */
