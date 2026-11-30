@@ -7,7 +7,7 @@
 
 const repo = path self ../..
 
-# The commands: `upslope logs`, `upslope migrate`, `upslope ls` and `upslope cp`.
+# The commands: `upslope status`, `upslope logs`, `upslope migrate`, `upslope ls` and `upslope cp`.
 export def main [] {
     scope commands | where name starts-with "upslope " | select name description
 }
@@ -294,4 +294,158 @@ export def cp [
     rm --force $tmp
     if "error" in $result { error make $result.error }
     $result.ok
+}
+
+# A JSON object in one of the buckets, parsed; null if it doesn't exist.
+def s3-json [vars: record, bucket: string, key: string]: nothing -> any {
+    let result = (with-env $vars {
+        hide-env --ignore-errors AWS_PROFILE
+        do { ^aws s3 cp --only-show-errors $"s3://($bucket)/($key)" - } | complete
+    })
+    if $result.exit_code != 0 { null } else { $result.stdout | from json }
+}
+
+# The "folders" one level under a key prefix (ending in /), as names without the trailing slash.
+def s3-dirs [vars: record, bucket: string, prefix: string]: nothing -> list<string> {
+    let listing = (aws-local $vars s3api list-objects-v2 --bucket $bucket --prefix $prefix --delimiter / --output json)
+    if ($listing | is-empty) { return [] }
+    $listing | from json | get CommonPrefixes? | default [] | get Prefix
+    | each { str substring ($prefix | str length)..-2 }
+}
+
+# The map runs in the public bucket under forecasts/<model>/: their folders, YYYY/MM/DD/HHMMZ.
+def map-run-folders [vars: record, bucket: string, model: string]: nothing -> list<string> {
+    let base = $"forecasts/($model)/"
+    s3-dirs $vars $bucket $base | where $it =~ '^\d{4}$' | each {|year|
+        s3-dirs $vars $bucket $"($base)($year)/" | each {|month|
+            s3-dirs $vars $bucket $"($base)($year)/($month)/" | each {|day|
+                s3-dirs $vars $bucket $"($base)($year)/($month)/($day)/" | each {|time| $"($year)/($month)/($day)/($time)" }
+            } | flatten
+        } | flatten
+    } | flatten | sort --reverse
+}
+
+# How long ago a time was, rounded to the minute, e.g. `3hr 12min`; null for no time.
+def age [time: any]: nothing -> any {
+    if $time == null { return null }
+    let elapsed = ((date now) - ($time | into datetime))
+    $elapsed - ($elapsed mod 1min)
+}
+
+# A run's label, its initialization time in UTC, e.g. `11-30 00Z`; null for no run.
+def run-label [time: any]: nothing -> any {
+    if $time == null { null } else { $time | into datetime | date to-timezone UTC | format date "%m-%d %HZ" }
+}
+
+# The `YYYY/MM/DD/HHMMZ` folder of a run's initialization time.
+def run-folder [time: any]: nothing -> string {
+    $time | into datetime | date to-timezone UTC | format date "%Y/%m/%d/%H%MZ"
+}
+
+# What a model's archive in the private bucket holds: its index.json, and the run folders actually stored.
+def archive-state [vars: record, model: string, scan: bool]: nothing -> record {
+    let index = (s3-json $vars ($vars.BUCKET_NAME? | default "upslope-storage") $"archive/($model)/index.json")
+    let runs = ($index.runs? | default [])
+    let newest = ($runs | first | default null)
+    let listed = ($runs | each {|run| $run.init_time | into datetime | date to-timezone UTC | format date "%Y%m%dT%H" })
+    let stored = if $scan {
+        s3-dirs $vars ($vars.BUCKET_NAME? | default "upslope-storage") $"archive/($model)/runs/" | each { str replace ".zarr" "" }
+    } else { null }
+    {
+        archived: (run-label $newest.init_time?)
+        archived_age: (age $newest.archived_at?)
+        archive_runs: ($runs | length)
+        # every run should be under the newest config; mixed fingerprints mean a re-archive is under way
+        fingerprints: ($runs | get fingerprint | uniq | length)
+        # folders in the bucket the index doesn't list: an archive that stopped part way (the sync deletes them)
+        unlisted_runs: (if $stored == null { null } else { $stored | where $it not-in $listed })
+    }
+}
+
+# What a model's map in the public bucket holds: latest.json, its manifest, and the run folders actually stored.
+def map-state [vars: record, bucket: string, model: string, scan: bool]: nothing -> record {
+    let latest = (s3-json $vars $bucket $"forecasts/($model)/latest.json")
+    let manifest = if $latest == null { null } else { s3-json $vars $bucket $"forecasts/($model)/($latest.path)/manifest.json" }
+    let layers = ($manifest.layers? | default [])
+    let frames = ($layers | each {|layer| $layer.frames | length } | math sum | default 0)
+    let hours = ($layers | each {|layer| $layer.hours | length } | math sum | default 0)
+    let first_frame = ($layers | get 0?.frames?.0? | default null)
+    let format = if $first_frame == null { null } else if "tiles" in $first_frame { "pmtiles" } else { "old" }
+    {
+        map_run: (run-label $latest.initialized?)
+        drawn_age: (age $manifest.updated_at?)
+        format: $format
+        frames: (if $manifest == null { null } else { $"($frames)/($hours)" })
+        map_folders: (if $scan { map-run-folders $vars $bucket $model } else { null })
+    }
+}
+
+# Report each model's updates: the sync's last check of it (from the API), its newest archived run and the run folders
+# in the private bucket, and its newest map run, that run's manifest and the run folders in the public bucket.
+#
+# Ages are how long ago a run was archived or its map drawn. `format` is the newest map's frame format (`old` is the
+# exporter's, until the sync redraws it), `frames` its frames out of its layers' hours, `map_runs` the runs
+# forecasts/index.json lists, and `unlisted` the run folders a bucket holds that its index doesn't (left by a sync
+# that stopped part way, or the exporter's, until migration m003 deletes them). Reads production's API and the
+# buckets in .env.local; writes nothing. --no-scan skips listing the buckets' run folders, which is the slow part.
+export def status [
+    --api: string = "https://upslope.fly.dev"  # The server whose /fx/status to read
+    --no-scan (-n)                              # Don't list the buckets' run folders (faster)
+]: nothing -> record {
+    let vars = (env-local)
+    let public = (bucket-name $vars true)
+    let scan = not $no_scan
+    let config = (open ($repo | path join python config forecast.yaml))
+    let api_status = (http get $"($api)/fx/status")
+    let sync = ($api_status.sync? | default {})
+    let checked = ($sync.models? | default [])
+    let index = (s3-json $vars $public "forecasts/index.json")
+    let dem = (s3-json $vars ($vars.BUCKET_NAME? | default "upslope-storage") "archive/dem/index.json")
+
+    let models = ($config.models | par-each --keep-order {|model|
+        let gridded = ($model.source.kind != "uw_wrf")
+        let last = ($checked | where id == $model.id | get 0? | default {})
+        let archive = if $gridded { archive-state $vars $model.id $scan } else { {} }
+        let map = if "map" in $model { map-state $vars $public $model.id $scan } else { {} }
+        let indexed = ($index.models? | default [] | where id == $model.id | get 0?.runs? | default [])
+        let listed = ($indexed | each { run-folder $in })
+        let unlisted = ([($archive.unlisted_runs? | default []) ($map.map_folders? | default [] | where $it not-in $listed)] | flatten)
+        {
+            model: $model.id
+            source: $model.source.kind
+            check: ($last.state? | default null)
+            archived: ($archive.archived? | default null)
+            archived_ago: ($archive.archived_age? | default null)
+            archive_runs: ($archive.archive_runs? | default null)
+            map_run: ($map.map_run? | default null)
+            drawn_ago: ($map.drawn_age? | default null)
+            format: ($map.format? | default null)
+            frames: ($map.frames? | default null)
+            map_runs: (if "map" in $model { $indexed | length } else { null })
+            unlisted: (if $scan { $unlisted | length } else { null })
+            last_check: ([
+                ...($last.archived? | default [] | each {|run| $"archived ($run)" })
+                ...(if ($last.drawn? | default null) == null { [] } else { [$"drew ($last.drawn) \(($last.frames) frames\)"] })
+            ] | str join ", ")
+            error: ($last.error? | default null)
+            warnings: ($last.warnings? | default [] | length)
+            mixed_fingerprints: (($archive.fingerprints? | default 1) > 1)
+        }
+    })
+
+    {
+        sync: {
+            state: ($sync.state? | default null)
+            check: ($sync.check? | default null)
+            started_ago: (age $sync.started_at?)
+            finished_ago: (age $sync.finished_at?)
+            next_check: ($sync.next_check_at? | default null)
+            overdue: ($api_status.sync_overdue? | default null)
+            consecutive_failures: ($sync.consecutive_failures? | default null)
+            error: ($sync.error? | default null)
+        }
+        dem: (if $dem == null { null } else { {build: $dem.build, built_ago: (age $dem.built_at), bounds: $dem.bounds} })
+        domain: ($api_status.domain? | default null)
+        models: $models
+    }
 }
