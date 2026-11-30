@@ -68,7 +68,7 @@ models:
 A model's map layers are the map's choices: the viewer picks a layer (one of `layers`, under its `group` heading),
 then a model among those that show it. `default_model` is the model the map opens on, and switches to when the
 viewer's model lacks the layer they pick, unless they've chosen a default model of their own in the map's
-settings. A model without `map` is archived for point forecasts only (IFS and NBM today).
+settings. A model without `map` is archived for point forecasts only.
 
 A gridded layer is drawn `from` archived variables, with one of a few derivations: `value`; `wind_speed` from u
 and v; `sum`, a sum variable's amounts over the last `hours` hours; and `accumulated`, a sum variable's amounts

@@ -383,6 +383,15 @@ models:
       cloud_cover: cloud_cover
       shortwave_radiation: shortwave_radiation
       pressure_msl: pressure_msl
+    map:
+      layers:
+        - surface-temp
+        - 10m-wind-speed
+        # 3-hourly lead times end at 144
+        - 3-hour-precip
+        - {id: 6-hour-precip, hours: {first: 6, last: 360, step: 6}}
+        - snow-depth
+        - cloud-cover
 
   - id: nbm_2.5km
     name: NBM
@@ -403,3 +412,14 @@ models:
       snowfall: snowfall
       cloud_cover: cloud_cover
       shortwave_radiation: shortwave_radiation
+    map:
+      layers:
+        - surface-temp
+        - 10m-wind-speed
+        # precipitation and snowfall are hourly to 36 hours, then 6-hour amounts at multiples of 6 hours
+        - {id: 3-hour-precip, hours: {first: 3, last: 36, step: 1}}
+        - {id: 6-hour-precip, hours: {first: 6, last: 264, step: 6}}
+        - {id: snow, hours: {first: 3, last: 36, step: 1}}
+        # at the 3-hourly times between, the total would leave out the 6-hour amount still to come
+        - {id: accumulated-snowfall, hours: {first: 6, last: 264, step: 6}}
+        - cloud-cover
