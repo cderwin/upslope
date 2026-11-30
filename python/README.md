@@ -8,7 +8,7 @@ uv run upslope sync                # one sync check of every model (or -m MODEL;
 uv run upslope sync-loop           # the sync: a check every 15 min, forever (--interval, --run-immediately, --workers)
 uv run upslope serve               # API server and webapp (doesn't sync)
 uv run upslope archive-check -m hrrr_3km     # read and standardize a run of a gridded model (--run, -o DIR to keep the store)
-uv run upslope archive-dem                   # build and publish the elevation model (-o DIR to keep it local; --bounds)
+uv run upslope archive-dem                   # build and publish the elevation model (--work DIR to resume; -o DIR to keep it local; --bounds)
 uv run upslope check-layers        # check every UW WRF layer's images exist upstream (--model, --run)
 uv run upslope registration-error  # per-maptype fit error, in meters (--draft, --snapshot DIR)
 uv run upslope georegistration upload DIR    # load a snapshot into storage (draft + published)
@@ -500,15 +500,21 @@ Copernicus GLO-30 (a surface model that includes the tree canopy) where 3DEP
 has no data. Both have 1° tiles in public buckets. The DEM uses 3DEP's
 1 arc-second (~30 m) grid, so 3DEP cells are copied as they are. GLO-30's cells
 are half a cell off that grid, so each DEM cell takes the mean of the 2 × 2
-GLO-30 cells around it. Heights are whole metres, and cells neither covers
+GLO-30 cells around it. North of 50°N GLO-30's cells are wider in longitude
+(1.5 arc-seconds to 60°N, 2 to 70°N), so there the mean is weighted by distance
+along the row. (3DEP's 1 arc-second tiles also cover much of southern Canada,
+the Yukon and Alaska.) Heights are whole metres, and cells neither covers
 (the sea) are empty. A `source` array records where each cell came from
 (`upslope/archive/dem.py`).
 
 It changes only when rebuilt by hand: `upslope archive-dem` downloads every
-tile, builds the store locally (about 1 GB, a few minutes) and publishes it.
-The build is uploaded first, then named in `archive/dem/index.json`, and only
-then are older builds deleted. `-o DIR` writes the build locally and doesn't
-publish it; `--bounds W S E N` builds a smaller area.
+tile, builds the store locally and publishes it. The build is uploaded first,
+then named in `archive/dem/index.json`, and only then are older builds deleted.
+A large area means tens of GB of tiles and hours, so give `--work DIR`: each
+finished tile is recorded beside the store, and running again with the same
+folder resumes the build (the folder's copy is deleted once published).
+`-o DIR` writes the build locally (resumably) and doesn't publish it;
+`--bounds W S E N` builds another area.
 
 ### Archive layout
 
