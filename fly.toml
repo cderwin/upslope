@@ -12,9 +12,17 @@ primary_region = "sjc"
   # VITE_MAPTILER_KEY is passed as --build-arg by deploy.yml and `just deploy`
 
 [env]
-  # where the web machine keeps the newest archived runs and the DEM (~1.2 GB) for /fx/point: its own disk, wiped
-  # with the machine and downloaded again at startup. The sync doesn't use it.
-  ARCHIVE_CACHE_DIR = "/tmp/upslope-archive"
+  # where the web machine keeps the newest archived runs and the DEM for /fx/point: on the archive_cache volume
+  # (below), so a restart reuses what's there rather than downloading it all again. The sync doesn't use it.
+  ARCHIVE_CACHE_DIR = "/data/archive-cache"
+
+# The web machine's cache of archived runs and the DEM: several GB once the domain covers western North America,
+# more than the machine's own disk. Created once with `fly volumes create archive_cache --size 40 --region sjc`;
+# a volume belongs to one machine, which suits the single web machine (--ha=false).
+[mounts]
+  source = "archive_cache"
+  destination = "/data"
+  processes = ["web"]
 
 # Two process groups, each on its own machine, so syncing model runs never slows down requests:
 # - web serves the API and webapp;

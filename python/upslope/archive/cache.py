@@ -9,9 +9,11 @@ the current one is kept until the next swap, so a request that started reading i
 safely; older ones are deleted. A downloaded copy that can't be opened (a corrupt shard index, say) is deleted so
 the next refresh downloads it again, and the previous run stays in use meanwhile.
 
-The server's disk is wiped when its machine restarts, so a fresh start downloads everything (~1.2 GB with the
-DEM). Requests wait up to `ready_timeout` for that; after it, a model still downloading is reported as loading.
-Only the server reads this folder.
+In production the folder is on a Fly volume, so it outlives the machine: after a restart, a run (or DEM build)
+already on disk is used as it is, and only what changed meanwhile is downloaded. On a fresh disk everything is
+downloaded (a few GB with the DEM); requests wait up to `ready_timeout` for that, after which a model still
+downloading is reported as loading. At startup, partial downloads and the folders of models no longer archived are
+deleted. Only the server reads this folder.
 
 ```
 <directory>/<model>/<YYYYMMDDTHH>.zarr/          a model's run, as stored under archive/<model>/runs/
@@ -162,17 +164,24 @@ class ArchiveCache:
         """Whether the first refresh has finished (whether or not every download succeeded)."""
         return self._ready.is_set()
 
-    def _clean_partials(self) -> None:
-        if self.directory.is_dir():
-            for partial in self.directory.glob(f"*/*{PARTIAL}"):
-                shutil.rmtree(partial, ignore_errors=True)
+    def _clean(self) -> None:
+        """Delete partial downloads, and the folders of models no longer archived (the disk outlives restarts)."""
+        if not self.directory.is_dir():
+            return
+        for partial in self.directory.glob(f"*/*{PARTIAL}"):
+            shutil.rmtree(partial, ignore_errors=True)
+        kept = {model.id for model in self.config.gridded_models} | {"dem"}
+        for folder in self.directory.iterdir():
+            if folder.is_dir() and folder.name not in kept:
+                logger.info("removing cached %s: no longer archived", folder.name)
+                shutil.rmtree(folder, ignore_errors=True)
 
     async def refresh(self) -> None:
         """Check every model's index and the DEM's, downloading what's new. A failure is logged and confined to
         that model (or the DEM); the next refresh tries again."""
         async with self._lock:
             if not self.ready:
-                await asyncio.to_thread(self._clean_partials)
+                await asyncio.to_thread(self._clean)
             await asyncio.gather(self._refresh_dem(), *(self._refresh_model(model) for model in self.config.gridded_models))
             self._ready.set()
 

@@ -377,8 +377,10 @@ archive), which the server keeps on local disk with the elevation model:
 `ArchiveCache` (`upslope/archive/cache.py`) checks every model's `index.json`
 and `archive/dem/index.json` each minute (with ETags), downloads anything new
 beside the current copy and swaps it in once complete. The run before is kept
-until the next swap; older ones are deleted. The folder is `ARCHIVE_CACHE_DIR`.
-Without it, `/fx/point` answers 503. A fresh start downloads ~1.2 GB in the
+until the next swap; older ones are deleted. The folder is `ARCHIVE_CACHE_DIR`:
+in production a Fly volume (`archive_cache`, mounted at `/data` on the web
+machine), so a restart reuses what's on disk. Without it, `/fx/point` answers
+503. A fresh disk downloads everything (a few GB with the DEM) in the
 background; requests wait up to 15 s for it, then list models still
 downloading as `loading`.
 
