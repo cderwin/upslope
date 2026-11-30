@@ -23,6 +23,7 @@ import tempfile
 import time
 from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import Executor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -115,6 +116,8 @@ class SyncDriver:
         images: Client for UW's image server.
         concurrency: Models synced at once.
         model_timeout: Most seconds one model may take in a check; None for no limit.
+        new_executor: Starts a replacement for `executor` once a worker has died (killed for running out of memory,
+            say), which leaves a process pool unusable; None to keep the broken one.
         archive_run: Archives one run into a local store, on `executor` (picklable for worker processes; tests pass
             one that reads fake sources).
         now: Clock, for tests.
@@ -129,10 +132,13 @@ class SyncDriver:
     images: ImageClient | None = None
     concurrency: int = MODEL_CONCURRENCY
     model_timeout: float | None = MODEL_TIMEOUT
+    new_executor: Callable[[], Executor] | None = None
     archive_run: Callable[[ForecastConfig, str, datetime, Path, datetime], tuple[RunResult, Path]] = archive_in_worker
     now: Callable[[], datetime] = lambda: datetime.now(UTC)
     # models whose sync is still running (possibly from a check that timed out)
     _busy: set[str] = field(factory=set, init=False)
+    # the last pool replaced, so models failing on it together replace it once
+    _replaced: Executor | None = field(default=None, init=False)
     # the index as last read or written; models finish concurrently, so updates take the lock
     _index: ForecastIndex | None = field(default=None, init=False)
     _index_lock: asyncio.Lock = field(factory=asyncio.Lock, init=False)
@@ -201,6 +207,8 @@ class SyncDriver:
         except Exception as e:
             status.state, status.error = "failed", describe(e)
             logger.exception("sync failed")
+            if isinstance(e, BrokenProcessPool):
+                self._replace_executor()
         status.seconds = round(time.monotonic() - start, 1)
         if status.state == "ok":
             logger.info(
@@ -219,6 +227,16 @@ class SyncDriver:
                 status.state, status.error = "skipped", annotations or "no georegistration annotations"
             else:
                 await self._sync_images(model, force, status, annotations, Path(work))
+
+    def _replace_executor(self) -> None:
+        """Swap a process pool whose worker died for a new one: a broken pool refuses every task until replaced, so
+        every model after this one would fail too. Models already waiting on the old pool fail with it."""
+        if self.new_executor is None or self.executor is self._replaced:
+            return
+        broken, self._replaced = self.executor, self.executor
+        self.executor = self.new_executor()
+        broken.shutdown(wait=False, cancel_futures=True)
+        logger.warning("a worker process died; started a new pool")
 
     # --- gridded models
 

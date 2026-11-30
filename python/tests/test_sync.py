@@ -371,3 +371,26 @@ def test_uw_wrf_leaves_out_layers_the_annotations_cant_place(memory_storage, pub
     assert status.state == "ok" and status.drawn == "2026-11-08 00Z"
     assert "longwave" in status.warnings[0] and "nowhere" in status.warnings[0]
     assert [layer.id for layer in manifest(public_storage, "uwwrf_4km", RUN).layers] == ["surface-temp"]
+
+
+def test_a_dead_worker_pool_is_replaced(memory_storage, public_storage) -> None:
+    """A worker killed for running out of memory breaks its pool for good; the next model gets a new one."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    class Broken(ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            raise BrokenProcessPool("A child process terminated abruptly")
+
+    started: list[ThreadPoolExecutor] = []
+
+    def new_pool() -> ThreadPoolExecutor:
+        started.append(ThreadPoolExecutor(2))
+        return started[-1]
+
+    driver = make_driver(memory_storage, public_storage, config(gridded()), {"dynamical": FakeSource({RUN})},
+                         new_executor=new_pool)
+    driver.executor = Broken(1)
+    status = asyncio.run(driver.run())[0]
+    assert status.state == "failed" and "BrokenProcessPool" in status.error
+    assert driver.executor is started[0]  # replaced once
+    assert asyncio.run(driver.run())[0].state == "ok"
