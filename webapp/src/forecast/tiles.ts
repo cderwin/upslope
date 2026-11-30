@@ -186,8 +186,8 @@ function valueTile(url: string, z: number, x: number, y: number): Promise<ValueT
  * The value at a point of a frame, from its value tiles (python `ValueEncoding`): the model cell's own number, in the
  * legend's units, or null where there's no data or no value tiles.
  */
-export async function valueAt(layer: Pick<ForecastLayer, 'maxzoom'>, valuesUrl: string, encoding: ValueEncoding, [lon, lat]: LngLat): Promise<number | null> {
-  const zoom = layer.maxzoom
+export async function valueAt(valuesUrl: string, encoding: ValueEncoding, [lon, lat]: LngLat): Promise<number | null> {
+  const zoom = encoding.zoom
   const scale = 2 ** zoom * TILE_SIZE
   const px = ((lon + 180) / 360) * scale
   const rad = (lat * Math.PI) / 180

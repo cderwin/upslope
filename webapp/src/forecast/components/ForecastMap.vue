@@ -178,7 +178,7 @@ async function valueText(lngLat: LngLat): Promise<string | null> {
   const [west, south, east, north] = layer.bounds
   const [lon, lat] = lngLat
   if (!valuesUrl || !layer.values || lon < west || lon > east || lat < south || lat > north) return null
-  const value = await valueAt(layer, valuesUrl, layer.values, lngLat)
+  const value = await valueAt(valuesUrl, layer.values, lngLat)
   return value === null ? null : `${layer.name}: ${formatValue(value, layer.legend)}`
 }
 

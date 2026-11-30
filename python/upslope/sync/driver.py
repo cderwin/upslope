@@ -65,7 +65,7 @@ logger = get_logger(__name__)
 MODEL_CONCURRENCY = 3
 # Most time one model may take in a check. Its work in worker processes can't be stopped, so a model still busy
 # when the next check starts is skipped until it finishes.
-MODEL_TIMEOUT = 40 * 60.0
+MODEL_TIMEOUT = 60 * 60.0
 # Files uploaded at once while publishing a run's frames
 UPLOAD_THREADS = 8
 # UW WRF images downloaded at once per model (the image client's throttle also spaces requests out)
@@ -428,7 +428,10 @@ class SyncDriver:
                     ],
                     maptype=layer.maptype,
                     legend=SCALES[definition.scale].legend() if model.gridded and definition.scale else None,
-                    values=ValueEncoding(definition.values.step, definition.values.offset) if model.gridded and definition.values else None,
+                    values=(
+                        ValueEncoding(definition.values.step, definition.values.offset, result.values_zoom)
+                        if model.gridded and definition.values and result.values_zoom is not None else None
+                    ),
                 ))
         return RunManifest(model.id, model.name, initialized, revision, self.now(), run_layers, model.attribution)
 

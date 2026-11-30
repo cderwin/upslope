@@ -1,12 +1,13 @@
 """Map frames as tiles: a PMTiles archive of 512 px WebP tiles in Web Mercator per frame, which the map reads tile
 by tile with HTTP range requests (see webapp/src/forecast/tiles.ts).
 
-A frame's tiles run from zoom 0 to the zoom whose pixels are about as fine as its grid (`max_zoom`); the map
-stretches the deepest tiles beyond that. Each zoom is drawn straight from the source grid, so low zooms are
+A frame's tiles run from zoom 0 to one zoom past the one whose pixels are about as fine as its grid, so bilinear
+interpolation smooths its cells; the map stretches the deepest tiles beyond that. Each zoom is drawn straight from the source grid, so low zooms are
 averages of the data rather than shrunken pictures of it. Tiles with nothing on them are left out.
 
-Value tiles hold a frame's numbers for the map's value readout: one archive per frame at its deepest zoom only,
-each pixel a 16-bit code in its red and green channels (see `upslope.sync.manifest.ValueEncoding`).
+Value tiles hold a frame's numbers for the map's value readout: one archive per frame at the grid's own resolution
+only (nearest-neighbour, so each pixel is a cell's number), each pixel a 16-bit code in its red and green channels
+(see `upslope.sync.manifest.ValueEncoding`).
 """
 
 import io
@@ -33,9 +34,10 @@ OUTPUT_CRS = "EPSG:3857"
 TILE_SIZE = 512
 # Half the width of the Web Mercator world, in metres
 HALF_WORLD = math.pi * 6378137.0
-# Coarse grids are drawn at least this deep, so bilinear interpolation shows smooth fields rather than the map
-# stretching a few big pixels
-MIN_MAX_ZOOM = 6
+# Gridded fields are drawn one zoom past their grid's resolution, so bilinear interpolation smooths the cells, but at
+# least this deep, so a coarse grid's (GFS's 0.25°) colors don't blur where the map stretches its deepest tiles. Every
+# zoom deeper is 4x the pixels to warp and encode over the whole domain.
+MIN_FIELD_ZOOM = 4
 # Deepest zoom drawn for anything; UW WRF's finest images are about 1 km per pixel
 MAX_MAX_ZOOM = 9
 # WebP effort: 0 (fast) to 6 (small). Tiles are paletted and compress well at a low effort.
@@ -230,9 +232,14 @@ def write_tiles(
     return TileSet((west, south, east, north), zooms.start, zooms.stop - 1)
 
 
+def field_zoom(source: Source) -> int:
+    """The deepest zoom a gridded frame's map tiles are drawn at: one past its grid's resolution."""
+    return min(MAX_MAX_ZOOM, max(MIN_FIELD_ZOOM, native_zoom(source) + 1))
+
+
 def value_zoom(source: Source) -> int:
-    """The deepest zoom a gridded frame is drawn at (and its value tiles are at)."""
-    return min(MAX_MAX_ZOOM, max(MIN_MAX_ZOOM, native_zoom(source)))
+    """The zoom a gridded frame's value tiles are at: its grid's resolution, since they're nearest-neighbour."""
+    return min(MAX_MAX_ZOOM, native_zoom(source))
 
 
 def write_field_tiles(path: Path, values: Source, colorize: Callable[[np.ndarray], np.ndarray], name: str) -> TileSet:
@@ -245,7 +252,7 @@ def write_field_tiles(path: Path, values: Source, colorize: Callable[[np.ndarray
         name: The archive's name.
     """
     native = native_zoom(values)
-    deepest = value_zoom(values)
+    deepest = field_zoom(values)
     return write_tiles(
         path, values, colorize, range(0, deepest + 1),
         lambda zoom: Resampling.bilinear if zoom >= native else Resampling.average, name,
@@ -268,7 +275,7 @@ def write_value_tiles(path: Path, codes: Source, zoom: int, name: str) -> TileSe
     Args:
         path: Archive to write.
         codes: The codes (`upslope.raster.quantize`), `VALUES_NODATA` where there's no data.
-        zoom: The zoom to draw them at (the map tiles' deepest).
+        zoom: The zoom to draw them at (`value_zoom`).
         name: The archive's name.
     """
     return write_tiles(path, codes, encode_codes, range(zoom, zoom + 1), lambda _: Resampling.nearest, name)

@@ -8,8 +8,10 @@ from upslope.config import Model
 from upslope.archive.conversions import UpstreamField
 from upslope.archive.grid import RegionGrid
 
-# Upstream fields kept per run, so a field two variables need (a wind's u and v) is read once
-FIELD_CACHE_SIZE = 4
+# Upstream fields kept per run, so a field two variables need (a wind's u and v) is read once. Each is every lead
+# time over the region (NBM's are about 800 MB as float32 over western North America), so only the pair a variable
+# needs at once is kept.
+FIELD_CACHE_SIZE = 2
 
 
 class RunReader(Protocol):

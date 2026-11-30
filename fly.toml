@@ -52,10 +52,10 @@ primary_region = "sjc"
 
 [[vm]]
   # Archiving a run and drawing frames run in worker processes, one per CPU (each a few hundred MB with numpy,
-  # GDAL and the Zarr libraries loaded): archiving holds a few variables of a run while decoding GRIB fields from
-  # dynamical.org, and drawing holds one layer of a run. A shared CPU's quota scales with its count, so 4 keeps a
-  # busy check from being throttled.
+  # GDAL and the Zarr libraries loaded). Drawing is sustained, CPU-bound work, which shared CPUs throttle (a map took
+  # about an hour on 4 of them), so these are performance CPUs. Memory: archiving NBM or HRDPS peaks at about 3.4 GB
+  # on its own, and three models sync at once.
   processes = ["sync"]
-  memory = "4gb"
-  cpu_kind = "shared"
-  cpus = 4
+  memory = "8gb"
+  cpu_kind = "performance"
+  cpus = 2

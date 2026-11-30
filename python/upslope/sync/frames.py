@@ -43,12 +43,14 @@ class DrawnLayer:
         tiles: Where the tiles are (the same for every frame).
         extent: Outline of the source grid, (lon, lat) pairs clockwise from the top-left corner.
         frames: The frames, in hour order.
+        values_zoom: The zoom of the frames' value tiles, if they have them.
     """
 
     id: str
     tiles: TileSet
     extent: list[tuple[float, float]]
     frames: list[DrawnFrame]
+    values_zoom: int | None = None
 
 
 class ArchivedRun:
@@ -150,16 +152,18 @@ def draw_gridded_layer(run_path: Path, layer: MapLayer, units: str, out: Path) -
 
     frames: list[DrawnFrame] = []
     tiles: TileSet | None = None
+    zoom: int | None = None
     for hour in layer.hours:
         values = convert(field_at(run, layer, hour), units, scale).astype(np.float32)
         source = Source(values, grid.crs, grid.transform, np.nan)
         tiles_path, values_path = out / f"{hour:03d}.pmtiles", out / f"{hour:03d}.values.pmtiles"
         tiles = write_field_tiles(tiles_path, source, colorize, f"{layer.id} +{hour}h")
         codes = Source(quantize(values, quantization.step, quantization.offset), grid.crs, grid.transform, VALUES_NODATA)
-        write_value_tiles(values_path, codes, value_zoom(source), f"{layer.id} +{hour}h values")
+        zoom = value_zoom(source)
+        write_value_tiles(values_path, codes, zoom, f"{layer.id} +{hour}h values")
         frames.append(DrawnFrame(hour, tiles_path, values_path))
     assert tiles is not None
-    return DrawnLayer(layer.id, tiles, extent, frames)
+    return DrawnLayer(layer.id, tiles, extent, frames, zoom)
 
 
 def draw_image(image: Path, crs: str, transform: Affine, out: Path, name: str) -> tuple[TileSet, list[tuple[float, float]]]:
