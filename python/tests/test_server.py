@@ -32,7 +32,7 @@ def uw_model(model_id: str, name: str) -> Model:
 CONFIG = ForecastConfig(
     Defaults((-126.0, 44.0, -116.0, 49.0)),
     [],
-    [Layer("surface-temp", "Surface temperature", "Temperature"), Layer("longwave", "Longwave", "Clouds")],
+    [Layer("surface-temp", "Surface temperature", "Temperature", short="Surface"), Layer("longwave", "Longwave", "Clouds")],
     [uw_model("uwwrf_4km", "UW WRF 4km"), uw_model("uwwrf_12km", "UW WRF 12km")],
     default_model="uwwrf_12km",
 )
@@ -103,7 +103,7 @@ def test_status_lists_latest_and_retained_runs(client: TestClient) -> None:
             {"id": "uwwrf_12km", "name": "UW WRF 12km", "layers": ["surface-temp"], "latest": None, "runs": []},
         ],
         # only the layers some model shows
-        "variables": [{"id": "surface-temp", "name": "Surface temperature", "group": "Temperature"}],
+        "variables": [{"id": "surface-temp", "name": "Surface temperature", "group": "Temperature", "short": "Surface"}],
         "default_model": "uwwrf_12km",
         "domain": None,  # no gridded models: no point forecasts
         "data_url": DATA_URL,

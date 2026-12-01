@@ -88,6 +88,9 @@ def test_repo_config_loads() -> None:
     assert loaded.maptypes == {"washington", "pacific-northwest", "western-washington", "pacific-northwest-hr"}
     assert loaded.default_model == "uwwrf_4km"
     assert loaded.domain == loaded.defaults.region  # every gridded model takes the default
+    # the map's layer rail: a button per group, and a short label for each of its layers
+    assert all(layer.group and layer.short for layer in loaded.layers)
+    assert getattr(loaded.layer("freezing-level"), "group", None) == "Temperature"
 
 
 def test_map_layers_resolve_hours_and_fingerprints() -> None:
