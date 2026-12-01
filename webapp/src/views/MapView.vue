@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
       </MapButton>
       <MapButton label="Soundings" @click="soundings.show()"><Microscope aria-hidden="true" /></MapButton>
       <div class="dropdown">
-        <MapButton :label="`Menu · ${statusLabel}`" data-bs-toggle="dropdown" aria-expanded="false">
+        <MapButton :label="`Menu · ${statusLabel}`" data-bs-toggle="dropdown" data-bs-offset="0,8" aria-expanded="false">
           <Menu aria-hidden="true" />
           <template #badge><span class="status-dot ringed" :class="`bg-${statusTone}`"></span></template>
         </MapButton>

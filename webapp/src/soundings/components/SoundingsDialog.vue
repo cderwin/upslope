@@ -106,13 +106,13 @@ const validLabel = computed(() => {
 
 <template>
   <div ref="element" class="modal fade" tabindex="-1" aria-labelledby="soundings-title">
-    <div class="modal-dialog modal-xl modal-fullscreen-lg-down modal-dialog-scrollable">
+    <div class="modal-dialog modal-lg modal-fullscreen-md-down modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
           <h5 id="soundings-title" class="modal-title">Soundings</h5>
           <button type="button" class="btn-close" aria-label="Close" @click="open = false"></button>
         </div>
-        <div class="modal-body px-sm-4 px-lg-5">
+        <div class="modal-body px-sm-4">
           <div v-if="stationsError" class="alert alert-danger">{{ stationsError }}</div>
           <template v-else>
             <StationPicker v-model="selected" class="mb-3" :stations="stations" :disabled="!stations.length" />
@@ -138,7 +138,7 @@ const validLabel = computed(() => {
               <div v-else-if="!sounding" class="alert alert-secondary">
                 No sounding from {{ station.name }} in the last two days.
               </div>
-              <SkewTChart v-else :levels="sounding.levels" />
+              <SkewTChart v-else class="sounding-chart" :levels="sounding.levels" />
 
               <p class="small text-body-secondary mt-3 mb-0">
                 Data from the
@@ -153,3 +153,14 @@ const validLabel = computed(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The diagram is about as tall as it is wide (the library sizes it from its width), so its width is capped by the
+   window's height, less the dialog's header, picker and notes, to fit without scrolling; centred, with room either
+   side. */
+.sounding-chart {
+  width: min(100%, calc(100dvh - 22rem));
+  min-width: min(100%, 20rem);
+  margin-inline: auto;
+}
+</style>

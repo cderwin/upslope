@@ -22,7 +22,7 @@ useBootstrapModal(element, open, () => (open.value = false))
           </h5>
           <button type="button" class="btn-close" aria-label="Close" @click="open = false"></button>
         </div>
-        <div class="modal-body px-sm-4 px-lg-5">
+        <div class="modal-body about-body">
           <p class="lead">
             In the Pacific Northwest, the best snow often falls after the storm. As a cold front clears, moist ocean air
             keeps driving into the Cascades and is forced upslope, cooling and squeezing out bands of fresh snow. These
@@ -86,6 +86,11 @@ useBootstrapModal(element, open, () => (open.value = false))
 </template>
 
 <style scoped>
+/* Generous side margins: the text reads as a page, not a panel. */
+.about-body {
+  padding-inline: clamp(1.25rem, 9%, 5.5rem);
+}
+
 .credits dt {
   font-weight: 600;
 }
