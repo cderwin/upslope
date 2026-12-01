@@ -37,8 +37,9 @@ def threedep_tile(north: int, west: int, values: np.ndarray, overlap: int = 6) -
 
 
 def glo30_tile(north: int, west: int, values: np.ndarray) -> Tile:
-    """A GLO-30-style tile: n x n cells centred on the grid's cell corners."""
-    return Tile(values.astype(np.float32), Affine(STEP, 0, west - STEP / 2, 0, -STEP, north + STEP / 2))
+    """A GLO-30-style tile: n rows by n (or, north of 50°N, fewer) columns, centred on the grid's cell corners."""
+    x_step = 1 / values.shape[1]
+    return Tile(values.astype(np.float32), Affine(x_step, 0, west - x_step / 2, 0, -STEP, north + STEP / 2))
 
 
 def test_tile_names() -> None:
@@ -75,6 +76,48 @@ def test_glo30_cells_average_the_four_around_each_centre() -> None:
     shifted = Tile(values, Affine(STEP, 0, -122.0, 0, -STEP, 47.0))  # on the grid's edges: not GLO-30's layout
     with pytest.raises(ValueError, match="laid out"):
         glo30_cells(shifted, 47, -122, N)
+
+
+def test_glo30_cells_interpolate_wider_columns_north_of_50() -> None:
+    """GLO-30's columns are 1.5 arc-seconds wide from 50 to 60°N and 2 from 60 to 70°N: the tile has fewer of them."""
+    for cols in (8, 6):  # 1.5x and 2x as wide as the DEM's 12 cells per degree
+        # a ramp along each row: the column's centre in degrees east of the tile's west edge
+        ramp = np.broadcast_to(np.arange(cols, dtype=np.float32) / cols, (N, cols))
+        cells = glo30_cells(glo30_tile(62, -150, ramp), 62, -150, N)
+        assert cells.shape == (N, N)
+        # a ramp is reproduced at the DEM's own cell centres (the last, past the tile's last centre, is held)
+        expected = np.minimum((np.arange(N) + 0.5) / N, (cols - 1) / cols)
+        np.testing.assert_allclose(cells[0], expected, atol=1e-6)
+    # cells without data are left out rather than spreading NaN
+    holed = np.full((N, 6), 100.0, dtype=np.float32)
+    holed[:, 2] = np.nan
+    assert np.isfinite(glo30_cells(glo30_tile(62, -150, holed), 62, -150, N)).all()
+    with pytest.raises(ValueError, match="shaped"):
+        glo30_cells(glo30_tile(62, -150, np.zeros((N, N + 2))), 62, -150, N)
+
+
+def test_a_build_resumes_where_it_stopped(tmp_path: Path) -> None:
+    grid = DemGrid((-122.0, 45.0, -120.0, 47.0), N)
+    tiles = {THREEDEP_URL.format(name=threedep_name(north, west)): threedep_tile(north, west, np.ones((N, N)))
+             for north, west in grid.tiles()}
+    calls: list[str] = []
+
+    def fetch(url: str, fail: str | None = None) -> Tile | None:
+        calls.append(url)
+        if fail and fail in url:
+            raise RuntimeError("connection reset")
+        return tiles.get(url)
+
+    with pytest.raises(RuntimeError):  # the last tile fails the first build
+        DemBuilder(grid, fetch=lambda url: fetch(url, "n46w121"), concurrency=1).build(tmp_path / "dem.zarr")
+    before = len(calls)
+    summary = DemBuilder(grid, fetch=fetch, concurrency=1).build(tmp_path / "dem.zarr", resume=True)
+    assert calls[before:] == [THREEDEP_URL.format(name="n46w121")]  # only the tile that failed
+    assert summary.cells["3dep"] == 4 * N * N  # the earlier tiles are counted too
+    assert (xr.open_zarr(tmp_path / "dem.zarr", consolidated=True)["elevation"].values == 1).all()
+    # another grid at the same path starts over
+    smaller = DemBuilder(DemGrid((-122.0, 46.0, -121.0, 47.0), N), fetch=fetch).build(tmp_path / "dem.zarr", resume=True)
+    assert smaller.cells["3dep"] == N * N
 
 
 def test_build_prefers_3dep_and_fills_gaps_from_glo30(tmp_path: Path) -> None:

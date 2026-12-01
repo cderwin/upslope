@@ -4,8 +4,9 @@
 3DEP is a bare-earth model, so it's preferred; GLO-30 is a radar surface model whose heights include the tree
 canopy. Both come as 1° tiles from public buckets. 3DEP's tiles overlap their neighbours by a few cells (usually 6),
 with cell edges on whole arc-seconds; that's the DEM's grid, so its cells are copied as they are.
-GLO-30's cell centres are on whole arc-seconds, half a cell off, so each DEM cell takes the mean of the 2 x 2 GLO-30
-cells around it. Heights are above sea level (NAVD88 and EGM2008, which differ by well under a metre) in whole
+GLO-30's cell centres are on whole arc-seconds, half a cell off, so each DEM cell takes the mean of the GLO-30 cells
+around it. North of 50°N GLO-30's cells are wider in longitude (1.5 arc-seconds to 60°N, 2 to 70°N), so there the mean
+is weighted by distance along the row: a linear interpolation between the two cells either side. Heights are above sea level (NAVD88 and EGM2008, which differ by well under a metre) in whole
 metres; cells neither covers (the sea) are empty. A `source` array records which model each cell came from.
 
 ```
@@ -16,16 +17,20 @@ archive/dem/<YYYYMMDDTHHMM>.zarr/         one build (Zarr v3, consolidated metad
     y, x, spatial_ref                     cell centres (latitude north to south, longitude) and the grid
 ```
 
-Each 1° tile of the grid is one shard, so a build writes a tile at a time and a point reads one chunk.
+Each 1° tile of the grid is one shard, so a build writes a tile at a time and a point reads one chunk. A build
+records each finished tile in a progress file beside its store, so one that stops part way (it downloads tens of GB
+for a large area) resumes where it stopped.
 """
 
 import io
+import json
 import math
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import httpx
 import numpy as np
@@ -34,6 +39,9 @@ from attrs import define, field
 
 from upslope.logging import get_logger, log_duration
 from upslope.raster import VALUES_NODATA
+
+if TYPE_CHECKING:
+    import zarr
 
 logger = get_logger(__name__)
 
@@ -141,9 +149,10 @@ class DemGrid:
         return slice(r0, r1), slice(c0, c1), slice(r0 - top, r1 - top), slice(c0 - left, c1 - left)
 
 
-def _check_transform(tile: Tile, west: float, north: float, step: float, name: str) -> None:
-    t = tile.transform
-    if abs(t.a - step) > step * 1e-4 or abs(-t.e - step) > step * 1e-4 or abs(t.c - west) > step * 0.01 or abs(t.f - north) > step * 0.01:
+def _check_transform(tile: Tile, west: float, north: float, step: float, name: str, x_step: float | None = None) -> None:
+    t, x_step = tile.transform, x_step or step
+    if (abs(t.a - x_step) > x_step * 1e-4 or abs(-t.e - step) > step * 1e-4 or abs(t.c - west) > x_step * 0.01
+            or abs(t.f - north) > step * 0.01):
         raise ValueError(f"{name} isn't laid out as expected: transform {tuple(t)[:6]}")
 
 
@@ -159,18 +168,34 @@ def threedep_cells(tile: Tile, north: int, west: int, n: int) -> np.ndarray:
 
 
 def glo30_cells(tile: Tile, north: int, west: int, n: int) -> np.ndarray:
-    """A GLO-30 tile on the DEM's cells: the mean of the 2 x 2 cells around each centre (the tile's last row and
-    column stand in for the neighbouring tiles' first)."""
-    step = 1 / n
-    _check_transform(tile, west - step / 2, north + step / 2, step, glo30_name(north, west))
-    if tile.values.shape != (n, n):
-        raise ValueError(f"{glo30_name(north, west)} is shaped {tile.values.shape}, not {(n, n)}")
+    """A GLO-30 tile on the DEM's cells: the mean of the GLO-30 cells around each centre, weighted by distance along
+    the row (the tile's last row and column stand in for the neighbouring tiles' first).
+
+    GLO-30's rows are 1 arc-second apart everywhere, so each DEM cell centre falls halfway between two rows. Its
+    columns are too up to 50°N, but wider further north (a tile n rows by fewer columns), so there a DEM cell centre
+    falls anywhere between two columns. Where the tile is n x n, this is the mean of the 2 x 2 cells around each
+    centre. Cells without data are left out of the mean.
+    """
+    rows, cols = tile.values.shape
+    step, x_step = 1 / n, 1 / cols
+    _check_transform(tile, west - x_step / 2, north + step / 2, step, glo30_name(north, west), x_step)
+    if rows != n or cols > n:
+        raise ValueError(f"{glo30_name(north, west)} is shaped {tile.values.shape}, not {n} rows of at most {n}")
     padded = np.pad(tile.values, ((0, 1), (0, 1)), mode="edge")
-    corners = np.stack([padded[:-1, :-1], padded[1:, :-1], padded[:-1, 1:], padded[1:, 1:]])
-    present = np.isfinite(corners)
-    total = np.where(present, corners, 0).sum(axis=0)
-    count = present.sum(axis=0)
-    return np.where(count > 0, total / np.maximum(count, 1), np.nan).astype(np.float32)
+    # each DEM column's centre, in GLO-30 columns from the first one's centre, and the two columns either side
+    position = (np.arange(n) + 0.5) / n * cols
+    left = np.minimum(np.floor(position).astype(int), cols - 1)
+    right_weight = (position - left).astype(np.float32)
+    total = np.zeros((n, n), dtype=np.float32)
+    weight = np.zeros((n, n), dtype=np.float32)
+    for row_offset in (0, 1):
+        band = padded[row_offset:row_offset + n]
+        for column, w in ((left, 1 - right_weight), (left + 1, right_weight)):
+            values = band[:, column]
+            present = np.isfinite(values) & (w > 0)
+            total += np.where(present, values * w, 0)
+            weight += np.where(present, w, 0)
+    return np.where(weight > 0, total / np.maximum(weight, 1e-12), np.nan).astype(np.float32)
 
 
 @define
@@ -179,6 +204,18 @@ class DemSummary:
 
     cells: dict[str, int] = field(factory=lambda: {"3dep": 0, "glo30": 0, "none": 0})
     empty_tiles: list[str] = field(factory=list)
+
+    def add(self, name: str, counts: dict[str, int]) -> None:
+        """Count a finished tile's cells."""
+        for source, cells in counts.items():
+            self.cells[source] += cells
+        if counts["none"] and not counts["3dep"] and not counts["glo30"]:
+            self.empty_tiles.append(name)
+
+
+def progress_path(path: Path) -> Path:
+    """The progress file of the store at `path`: one JSON line per finished tile, after a header naming the grid."""
+    return path.with_name(path.name + ".progress.jsonl")
 
 
 @define
@@ -196,8 +233,60 @@ class DemBuilder:
     concurrency: int = CONCURRENCY
     _lock: threading.Lock = field(factory=threading.Lock, init=False)
 
-    def build(self, path: Path) -> DemSummary:
-        """Write the DEM to a store at `path` (replaced if it exists) and consolidate its metadata (blocking)."""
+    def build(self, path: Path, resume: bool = False) -> DemSummary:
+        """Write the DEM to a store at `path` and consolidate its metadata (blocking).
+
+        Args:
+            path: The store's folder.
+            resume: Keep the tiles an earlier build of the same grid at `path` finished, and build only the rest;
+                otherwise (or if `path` holds another grid's build) the store is replaced.
+
+        Returns:
+            What the whole build covered, the resumed tiles included.
+        """
+        import zarr
+        import zarr.storage
+
+        progress = progress_path(path)
+        header = {"bounds": list(self.grid.bounds), "cells_per_degree": self.grid.cells_per_degree}
+        done = self._finished(progress, header) if resume and path.is_dir() else None
+        summary = DemSummary()
+        if done is None:
+            progress.write_text(json.dumps(header) + "\n")
+            group = self._create(path)
+            done = {}
+        else:
+            group = zarr.open_group(zarr.storage.LocalStore(path), mode="r+", zarr_format=3)
+            for name, counts in done.items():
+                summary.add(name, counts)
+            logger.info("resuming: %d of %d tiles already built", len(done), len(self.grid.tiles()))
+        elevation, source = group["elevation"], group["source"]
+        tiles = [tile for tile in self.grid.tiles() if threedep_name(*tile) not in done]
+        with log_duration(logger, f"built {len(tiles)} DEM tiles"), ThreadPoolExecutor(self.concurrency) as pool:
+            for _ in pool.map(lambda tile: self._build_tile(tile, elevation, source, summary, progress), tiles):
+                pass
+        zarr.consolidate_metadata(group.store)
+        return summary
+
+    @staticmethod
+    def _finished(progress: Path, header: dict) -> dict[str, dict[str, int]] | None:
+        """The tiles an earlier build of the same grid finished, by name; None if there's no such build."""
+        if not progress.is_file():
+            return None
+        lines = progress.read_text().splitlines()
+        if not lines or json.loads(lines[0]) != header:
+            return None
+        # a line cut short by a crash is the tile it was writing: built again
+        finished = {}
+        for line in lines[1:]:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            finished[entry["tile"]] = entry["cells"]
+        return finished
+
+    def _create(self, path: Path) -> "zarr.Group":
         import zarr
         import zarr.storage
         from pyproj import CRS
@@ -226,27 +315,21 @@ class DemBuilder:
                            attributes={"crs_wkt": crs, "spatial_ref": crs,
                                        "GeoTransform": " ".join(repr(float(v)) for v in (t.c, t.a, t.b, t.f, t.d, t.e))})
         compressors = BloscCodec(cname="zstd", clevel=5, shuffle="shuffle")
-        elevation = group.create_array(
+        group.create_array(
             "elevation", shape=(rows, cols), dtype="int16", chunks=chunk, shards=shard, fill_value=VALUES_NODATA,
             compressors=compressors, dimension_names=["y", "x"],
             attributes={"long_name": "surface elevation above sea level", "standard_name": "surface_altitude",
                         "units": "m", "_FillValue": VALUES_NODATA, "grid_mapping": "spatial_ref", "source": "see source"},
         )
-        source = group.create_array(
+        group.create_array(
             "source", shape=(rows, cols), dtype="uint8", chunks=chunk, shards=shard, fill_value=SOURCE_NONE,
             compressors=compressors, dimension_names=["y", "x"],
             attributes={"long_name": "elevation source", "flag_values": [SOURCE_NONE, SOURCE_3DEP, SOURCE_GLO30],
                         "flag_meanings": "none usgs_3dep_1_arc_second copernicus_glo30", "grid_mapping": "spatial_ref"},
         )
-        summary = DemSummary()
-        tiles = self.grid.tiles()
-        with log_duration(logger, f"built {len(tiles)} DEM tiles"), ThreadPoolExecutor(self.concurrency) as pool:
-            for _ in pool.map(lambda tile: self._build_tile(tile, elevation, source, summary), tiles):
-                pass
-        zarr.consolidate_metadata(group.store)
-        return summary
+        return group
 
-    def _build_tile(self, corner: tuple[int, int], elevation, source, summary: DemSummary) -> None:
+    def _build_tile(self, corner: tuple[int, int], elevation, source, summary: DemSummary, progress: Path) -> None:
         north, west = corner
         n = self.grid.cells_per_degree
         rows, cols, tile_rows, tile_cols = self.grid.window(north, west)
@@ -269,12 +352,11 @@ class DemBuilder:
         elevation[rows, cols] = codes
         source[rows, cols] = origin
         counts = np.bincount(origin.ravel(), minlength=3)
+        cells = {"3dep": int(counts[SOURCE_3DEP]), "glo30": int(counts[SOURCE_GLO30]), "none": int(counts[SOURCE_NONE])}
         with self._lock:
-            summary.cells["none"] += int(counts[SOURCE_NONE])
-            summary.cells["3dep"] += int(counts[SOURCE_3DEP])
-            summary.cells["glo30"] += int(counts[SOURCE_GLO30])
-            if counts[SOURCE_NONE] == origin.size:
-                summary.empty_tiles.append(threedep_name(north, west))
+            summary.add(threedep_name(north, west), cells)
+            with progress.open("a") as f:
+                f.write(json.dumps({"tile": threedep_name(north, west), "cells": cells}) + "\n")
         logger.info("tile %s: %d 3DEP, %d GLO-30, %d empty cells", threedep_name(north, west), counts[SOURCE_3DEP],
                     counts[SOURCE_GLO30], counts[SOURCE_NONE])
 
