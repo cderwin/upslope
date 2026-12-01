@@ -59,6 +59,11 @@ POINTS = [
     Point("Bullion Peak", 46.96042, -121.44542, "summit NE of Bullion Basin (DEM 1973 m; unconfirmed)"),
     Point("Chair Peak", 47.45958, -121.46708, "the summit (DEM 1882 m; published 1901 m)"),
     Point("Table Mountain", 48.84795, -121.71333, "the summit near Mt Baker (DEM 1749 m)"),
+    # the wider domain: the Sangre de Cristos, the Selkirks and Southcentral Alaska
+    Point("Taos Ski Valley", 36.5960, -105.4545, "the ski area's base"),
+    Point("Rogers Pass", 51.3009, -117.5193, "the pass, Glacier National Park (BC)"),
+    Point("Hatcher Pass", 61.7734, -149.2725, "the pass, Talkeetna Mountains"),
+    Point("Mount Spurr", 61.2989, -152.2539, "the summit, Tordrillo Mountains"),
 ]
 
 

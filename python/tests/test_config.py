@@ -71,7 +71,7 @@ def test_repo_config_loads() -> None:
     assert loaded.model("hrrr_3km").name == "HRRR"  # one name, as point forecasts show it
     gfs = loaded.model("gfs_0.25")
     assert len(gfs.lead_hours) == 209 and gfs.lead_hours[120:122] == [120, 123]
-    assert gfs.region == (-127, 41.5, -113, 50) and gfs.keep_runs == 8  # from the defaults
+    assert gfs.region == (-154, 35, -104, 64) and gfs.keep_runs == 8  # from the defaults: western North America
     chunks, shards = loaded.chunking(gfs)
     assert (chunks.leads, chunks.rows, shards.cols) == (24, 64, 512)  # a per-model override over the defaults
     assert isinstance(loaded.model("ifs_0.25").source, OpenMeteoSourceConfig)

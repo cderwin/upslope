@@ -81,7 +81,7 @@
 #         and fzlc exist only on its full map.
 
 defaults:
-  region: [-127, 41.5, -113, 50]
+  region: [-154, 35, -104, 64]
   start_times: [0, 6, 12, 18]
   keep_runs: 8
   runs_per_check: 2
