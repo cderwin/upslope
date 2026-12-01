@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { X } from '@lucide/vue'
+import { ArrowLeft, X } from '@lucide/vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink, useRouter } from 'vue-router'
 import { adminToken, requestToken } from '@/admin/token'
 import AnnotationDialog from '@/annotation/components/AnnotationDialog.vue'
 import AnnotationTables from '@/annotation/components/AnnotationTables.vue'
@@ -172,7 +172,14 @@ onMounted(() => {
 <template>
   <div class="container-fluid px-3 px-md-4 px-xl-5 py-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-      <h1 class="h4 mb-0">Georegistration</h1>
+      <h1 class="h4 mb-0 d-flex align-items-center gap-2">
+        <!-- the app has no navbar: the map is the way back -->
+        <RouterLink class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center" :to="{ name: 'map' }"
+          title="Back to the map" aria-label="Back to the map">
+          <ArrowLeft :size="16" aria-hidden="true" />
+        </RouterLink>
+        Georegistration
+      </h1>
       <div v-if="store.state.document" class="d-flex flex-wrap align-items-center gap-2">
         <span v-if="busy" class="spinner-border spinner-border-sm text-secondary" role="status"></span>
         <span class="small text-body-secondary">

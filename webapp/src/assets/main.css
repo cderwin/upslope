@@ -3,7 +3,7 @@ body {
   min-height: 100dvh;
 }
 
-/* Let full-bleed views (the map) fill whatever height the navbar leaves. */
+/* Let full-bleed views (the map) fill the window. */
 #app {
   display: flex;
   flex-direction: column;

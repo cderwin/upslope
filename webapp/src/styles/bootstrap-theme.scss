@@ -188,41 +188,6 @@ $status-levels: (
 
 // --- surfaces and forms
 
-.navbar {
-  background: var(--up-nav-bg);
-  border-bottom: 1px solid var(--up-line);
-  --bs-navbar-color: var(--up-nav-muted);
-  --bs-navbar-hover-color: var(--up-nav-ink);
-  --bs-navbar-active-color: var(--up-nav-link);
-  --bs-navbar-brand-color: var(--up-nav-ink);
-  --bs-navbar-brand-hover-color: var(--up-nav-ink);
-}
-
-.navbar .nav-link {
-  color: var(--up-nav-muted);
-}
-
-.navbar .nav-link:hover,
-.navbar .nav-link:focus-visible {
-  color: var(--up-nav-ink);
-}
-
-.navbar .nav-link.active,
-.navbar .router-link-active {
-  color: var(--up-nav-link);
-}
-
-.navbar-brand {
-  color: var(--up-nav-ink);
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-[data-bs-theme="light"] .navbar {
-  border-bottom-color: transparent;
-}
-
 .modal-content,
 .dropdown-menu,
 .card,

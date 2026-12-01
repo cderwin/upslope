@@ -16,7 +16,7 @@
   --up-overlay-marker: oklch(0.6 0.22 25);
   --up-overlay-marker-fill: oklch(0.6 0.22 25 / 0.35);
 
-  /* The brand mark in the navbar, which is navy in both themes (public/favicon.svg holds these as hex). */
+  /* The brand mark (in About), which is navy in both themes (public/favicon.svg holds these as hex). */
   --up-mark-bg: oklch(0.2 0.055 266);
   --up-mark-rock: oklch(0.6 0.13 255);
   --up-mark-snow: oklch(0.97 0.005 250);
@@ -26,7 +26,6 @@
 :root,
 [data-bs-theme="dark"] {
   --up-bg: oklch(0.2 0.055 266);
-  --up-nav-bg: oklch(0.18 0.05 266);
   --up-surface: oklch(0.235 0.06 263);
   --up-raised: oklch(0.27 0.06 260);
   --up-line: oklch(0.34 0.05 258);
@@ -35,9 +34,6 @@
   --up-accent: oklch(0.72 0.14 252);
   --up-link: oklch(0.8 0.1 250);
   --up-on-accent: oklch(0.18 0.05 266);
-  --up-nav-ink: var(--up-ink);
-  --up-nav-muted: var(--up-muted);
-  --up-nav-link: var(--up-link);
   --up-night: oklch(0 0 0 / 0.2);
   --up-series-1: oklch(0.74 0.14 252);
   --up-series-2: oklch(0.74 0.14 45);
@@ -65,7 +61,6 @@
 
 [data-bs-theme="light"] {
   --up-bg: oklch(0.985 0.005 250);
-  --up-nav-bg: oklch(0.24 0.06 265);
   --up-surface: oklch(0.955 0.012 255);
   --up-raised: oklch(1 0 0);
   --up-line: oklch(0.88 0.02 255);
@@ -74,9 +69,6 @@
   --up-accent: oklch(0.5 0.15 258);
   --up-link: oklch(0.5 0.15 258);
   --up-on-accent: oklch(1 0 0);
-  --up-nav-ink: oklch(0.97 0.005 250);
-  --up-nav-muted: oklch(0.8 0.07 252);
-  --up-nav-link: oklch(0.82 0.1 250);
   --up-night: oklch(0.5 0.04 255 / 0.07);
   --up-series-1: oklch(0.58 0.14 252);
   --up-series-2: oklch(0.58 0.14 45);
