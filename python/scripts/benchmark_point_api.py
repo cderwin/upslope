@@ -62,7 +62,7 @@ POINTS = [
     # the wider domain: the Sangre de Cristos, the Selkirks and Southcentral Alaska
     Point("Taos Ski Valley", 36.5960, -105.4545, "the ski area's base"),
     Point("Rogers Pass", 51.3009, -117.5193, "the pass, Glacier National Park (BC)"),
-    Point("Hatcher Pass", 61.7734, -149.2725, "the pass, Talkeetna Mountains"),
+    Point("Hatcher Pass", 61.7740, -149.3200, "the pass, Talkeetna Mountains (DEM 1169 m; published 1184 m)"),
     Point("Mount Spurr", 61.2989, -152.2539, "the summit, Tordrillo Mountains"),
 ]
 
