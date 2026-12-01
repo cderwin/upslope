@@ -22,8 +22,8 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
-    // Forecast overlays on a MapLibre map; model/layer (plus ?hour=&opacity=&terrain=,
-    // and ?run=2026-10-29T00Z for a run other than the latest) make the view a shareable link.
+    // Forecast overlays on a MapLibre map; model/layer (plus ?hour=&opacity=, and ?run=2026-10-29T00Z for a run
+    // other than the latest) make the view a shareable link. ?point=, ?soundings= and ?about open dialogs over it.
     path: '/map',
     name: 'map',
     component: () => import('@/views/MapView.vue'),
@@ -35,17 +35,15 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
-    // The latest sounding from a station; with no station, the nearest one to Seattle.
-    // One route, so picking a station doesn't remount the page.
+    // Soundings and About open as dialogs over the map (?soundings=<station>, ?about); their old pages' links still work.
     path: '/soundings/:station?',
     name: 'soundings',
-    component: () => import('@/views/SoundingsView.vue'),
-    props: true,
+    redirect: (to) => ({ name: 'map', query: { soundings: typeof to.params.station === 'string' ? to.params.station || null : null } }),
   },
   {
     path: '/about',
     name: 'about',
-    component: () => import('@/views/AboutView.vue'),
+    redirect: { name: 'map', query: { about: null } },
   },
   {
     path: '/:pathMatch(.*)*',

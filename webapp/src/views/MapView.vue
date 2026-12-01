@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { Activity, Balloon, Info, PenTool, Settings } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import MapButton from '@/components/MapButton.vue'
 import ForecastMap from '@/forecast/components/ForecastMap.vue'
 import MapControls from '@/forecast/components/MapControls.vue'
 import MapLegend from '@/forecast/components/MapLegend.vue'
@@ -31,9 +33,12 @@ import { useAnnotationStore } from '@/annotation/store'
 import { openSettings, settings } from '@/settings/settings'
 import PointMenu from '@/pointForecast/components/PointMenu.vue'
 import { pointFromParam, pointParam } from '@/pointForecast/point'
+import { useQueryDialog } from '@/router/useQueryDialog'
 
-// Loaded on first use: the point forecast (and later its charts) isn't needed to show the map.
+// Loaded on first use: the dialogs over the map (and the point forecast's charts) aren't needed to show it.
 const PointForecastDialog = defineAsyncComponent(() => import('@/pointForecast/components/PointForecastDialog.vue'))
+const SoundingsDialog = defineAsyncComponent(() => import('@/soundings/components/SoundingsDialog.vue'))
+const AboutDialog = defineAsyncComponent(() => import('@/components/AboutDialog.vue'))
 
 /** Route params, so the selected model and variable (layer) are a shareable URL under /map. */
 const props = defineProps<{ model?: string; layer?: string }>()
@@ -121,11 +126,12 @@ watch([selectedLayer, () => frame.value?.hour, opacity], ([current, hour, alpha]
   void router.replace({
     name: 'map-layer',
     params: { model: current.model, layer: current.id },
+    // the rest of the query (the open dialogs) stays
     query: {
+      ...route.query,
       run: runQuery.value,
       hour: hour === undefined ? undefined : String(hour),
       opacity: String(alpha),
-      point: route.query.point,
     },
   })
 })
@@ -236,24 +242,32 @@ async function load() {
 
 watch(runQuery, () => void load())
 
-// --- the point forecast, open while the URL has ?point=lat,lon (so it can be shared, and Back closes it)
+// --- dialogs over the map, each open while the URL has its parameter (so it can be shared, and Back closes it)
 
-const forecastPoint = computed(() => pointFromParam(route.query.point))
+/** The point forecast: `?point=lat,lon`. */
+const pointDialog = useQueryDialog('point', pointFromParam)
+const forecastPoint = pointDialog.value
+const forecastOpen = pointDialog.open
 /** The point the dialog shows: kept while it animates closed. */
 const dialogPoint = ref<LngLat | null>(forecastPoint.value)
 watch(forecastPoint, (point) => point && (dialogPoint.value = point))
-/** Whether this page added ?point= (so closing goes back), rather than the page loading with it. */
-let pushedPoint = false
 
-const forecastOpen = computed({
-  get: () => forecastPoint.value !== null,
-  set: (isOpen: boolean) => {
-    if (isOpen || !forecastPoint.value) return
-    if (pushedPoint) router.back()
-    else void router.replace({ query: { ...route.query, point: undefined } })
-    pushedPoint = false
-  },
-})
+/** Soundings: `?soundings=<station>`, or a bare `?soundings` for the nearest station to Seattle. */
+const soundings = useQueryDialog('soundings', (raw) => raw)
+/** The station the dialog shows (kept while it animates closed); null until it's first opened. */
+const soundingsStation = ref<string | null>(soundings.value.value)
+watch(soundings.value, (station) => station !== null && (soundingsStation.value = station))
+
+/** About: `?about`. */
+const about = useQueryDialog('about', () => true)
+/** Mounted once first opened, so it can animate closed. */
+const aboutMounted = ref(about.open.value)
+watch(about.open, (isOpen) => isOpen && (aboutMounted.value = true))
+
+/** From About's link: Soundings replaces it (Back then goes to the map). */
+function aboutToSoundings() {
+  void router.replace({ query: { ...route.query, about: undefined, soundings: null } })
+}
 
 /** Whether point forecasts cover a point: inside the forecast area (or the area isn't known yet). */
 function inDomain([lon, lat]: LngLat): boolean {
@@ -264,14 +278,8 @@ function inDomain([lon, lat]: LngLat): boolean {
 }
 
 function openPointForecast(lngLat: LngLat) {
-  pushedPoint = true
-  void router.push({ query: { ...route.query, point: pointParam(lngLat) } })
+  pointDialog.show(pointParam(lngLat))
 }
-
-// Back (or forward) out of the forecast: the history entry this page pushed is gone.
-watch(forecastPoint, (point) => {
-  if (!point) pushedPoint = false
-})
 
 /** Opacity changes in tenths; values from older links (e.g. 0.75) land on the nearest tenth. */
 function stepOpacity(delta: 1 | -1) {
@@ -281,7 +289,7 @@ function stepOpacity(delta: 1 | -1) {
 function onKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
   if (target?.closest('input, select, textarea, button')) return
-  if (forecastPoint.value) return // the forecast dialog covers the map
+  if (document.body.classList.contains('modal-open')) return // a dialog covers the map
   if (event.key === ' ') playing.value = !playing.value
   else if (event.key === 'ArrowLeft') step(-1)
   else if (event.key === 'ArrowRight') step(1)
@@ -365,15 +373,14 @@ onBeforeUnmount(() => {
         :layer="layer"
         :hours="hours"
         :load-progress="loadProgress"
-        :menu-phone-only="!canAnnotate"
         @select-variable="selectVariable"
         @select-model="selectModel"
         @step="step"
         @step-opacity="stepOpacity"
       >
         <!-- only UW WRF frames (which have a maptype) are georegistered with annotations -->
-        <template #menu>
-          <li v-if="canAnnotate" class="d-none d-sm-block">
+        <template v-if="canAnnotate" #menu>
+          <li>
             <button
               type="button"
               class="dropdown-item"
@@ -383,16 +390,6 @@ onBeforeUnmount(() => {
             >
               Annotate this frame
             </button>
-          </li>
-          <!-- Phones have no navbar: these stand in for its status dot and settings button. -->
-          <li class="d-sm-none">
-            <button type="button" class="dropdown-item d-flex align-items-center gap-2" :title="statusLabel" @click="openRunStatus">
-              <span class="status-dot" :class="`bg-${statusTone}`" aria-hidden="true"></span>
-              Model runs
-            </button>
-          </li>
-          <li class="d-sm-none">
-            <button type="button" class="dropdown-item" @click="openSettings">Settings</button>
           </li>
         </template>
         <!-- The menu closes on click, so the annotation's progress and errors show in the panel. -->
@@ -406,7 +403,28 @@ onBeforeUnmount(() => {
     <div v-else class="d-flex h-100 align-items-center justify-content-center text-body-secondary">
       Loading forecast…
     </div>
+    <!-- The rest of the app, as round buttons down the top-right corner -->
+    <nav class="map-buttons" aria-label="Upslope">
+      <MapButton label="Soundings" @click="soundings.show()"><Balloon aria-hidden="true" /></MapButton>
+      <MapButton label="About Upslope" @click="about.show()"><Info aria-hidden="true" /></MapButton>
+      <MapButton :label="`Model runs: ${statusLabel}`" @click="openRunStatus">
+        <Activity aria-hidden="true" />
+        <template #badge><span class="status-dot" :class="`bg-${statusTone}`"></span></template>
+      </MapButton>
+      <MapButton label="Settings" @click="openSettings"><Settings aria-hidden="true" /></MapButton>
+      <!-- Only admins (a stored token) can use the annotation tool. -->
+      <MapButton v-if="adminToken.token" label="Annotation" @click="router.push({ name: 'annotation' })">
+        <PenTool aria-hidden="true" />
+      </MapButton>
+    </nav>
     <PointForecastDialog v-if="dialogPoint" v-model:open="forecastOpen" :point="dialogPoint" />
+    <SoundingsDialog
+      v-if="soundingsStation !== null"
+      v-model:open="soundings.open.value"
+      :station="soundingsStation"
+      @select-station="soundings.replace"
+    />
+    <AboutDialog v-if="aboutMounted" v-model:open="about.open.value" @soundings="aboutToSoundings" />
   </div>
 </template>
 
@@ -424,19 +442,31 @@ onBeforeUnmount(() => {
   z-index: 2;
 }
 
-/* On phones the banner spans the top, short of the map's zoom buttons. */
+/* On phones the banner spans the top, short of the buttons in the top-right corner. */
 @media (max-width: 575.98px) {
   .run-banner {
     left: 10px;
-    right: 50px;
+    right: 60px;
     transform: none;
   }
 }
 
+.map-buttons {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The status dot on the Model runs button, ringed so it reads on the white circle. */
 .status-dot {
   display: inline-block;
   width: 0.625rem;
   height: 0.625rem;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--up-overlay-label-bg);
 }
 </style>

@@ -33,6 +33,8 @@ interface Settings {
   units: Units
   /** Where the map was last looking, so it opens there again; null for the default view. */
   mapView: MapView | null
+  /** The map's base: satellite imagery under the topo map's lines and labels, or the topo map alone. */
+  satellite: boolean
 }
 
 function clampInterval(ms: number): number {
@@ -48,6 +50,7 @@ function readStored(): Settings {
     controlsCollapsed: false,
     units: 'imperial',
     mapView: null,
+    satellite: true,
   }
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>
@@ -56,6 +59,7 @@ function readStored(): Settings {
     if (typeof stored.terrain === 'boolean') settings.terrain = stored.terrain
     if (typeof stored.controlsCollapsed === 'boolean') settings.controlsCollapsed = stored.controlsCollapsed
     if (stored.units === 'imperial' || stored.units === 'metric') settings.units = stored.units
+    if (typeof stored.satellite === 'boolean') settings.satellite = stored.satellite
     const view = stored.mapView
     if (
       view &&
@@ -109,7 +113,11 @@ export function setMapView(view: MapView): void {
   state.mapView = view
 }
 
-/** Whether the Settings dialog is open: the navbar opens it, and on phones (no navbar) the map's ⋮ menu. */
+export function setSatellite(enabled: boolean): void {
+  state.satellite = enabled
+}
+
+/** Whether the Settings dialog is open: the map's Settings button opens it. */
 export const settingsDialog = reactive({ open: false })
 
 export function openSettings(): void {

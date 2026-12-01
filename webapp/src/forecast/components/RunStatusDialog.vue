@@ -7,7 +7,7 @@ import { ago, runLabel, runParam } from '@/forecast/api'
 import { forecastStatus, refreshStatus } from '@/forecast/status'
 import type { ModelStatus, ModelSyncStatus } from '@/forecast/types'
 
-/** Each model's latest run and what the sync's last check did for it. Opened from the navbar's status dot. */
+/** Each model's latest run and what the sync's last check did for it. Opened from the map's Model runs button. */
 const open = defineModel<boolean>('open', { required: true })
 
 const element = ref<HTMLElement | null>(null)

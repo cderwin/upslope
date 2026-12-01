@@ -1,11 +1,13 @@
 <script setup lang="ts">
+import { Map as MapIcon, Satellite } from '@lucide/vue'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import MapButton from '@/components/MapButton.vue'
 import { formatValue } from '@/forecast/frameValues'
 import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
-import { setMapView, settings } from '@/settings/settings'
+import { setMapView, setSatellite, settings } from '@/settings/settings'
 import { token } from '@/theme/charts'
 
 const props = defineProps<{
@@ -31,11 +33,17 @@ defineSlots<{
 const LIVE_FRAMES = 3
 const EXTENT_SOURCE_ID = 'forecast-extent'
 const EXTENT_LAYER_ID = 'forecast-extent-line'
-// Burnt orange (--up-map-extent): stands out on the satellite basemap and on the forecast's own colors without
-// matching either. Read when drawn: MapLibre can't parse OKLCH.
+// Burnt orange (--up-map-extent): stands out on the topo map, on satellite imagery and on the forecast's own colors
+// without matching any of them. Read when drawn: MapLibre can't parse OKLCH.
 const EXTENT_TOKEN = '--up-map-extent'
-// MapTiler's satellite imagery with roads and place names; the same in light and dark mode.
-const STYLE_URL = 'https://api.maptiler.com/maps/hybrid/style.json'
+// MapTiler's topo map; the same in light and dark mode.
+const STYLE_URL = 'https://api.maptiler.com/maps/outdoor-v2/style.json'
+// MapTiler's satellite imagery, drawn over the topo map's base (landcover and hillshade) but under its lines (contours,
+// roads, trails), labels and the forecast. Hidden rather than removed when off, so switching never reloads the style
+// (and with it the forecast's layers).
+const SATELLITE_URL = 'https://api.maptiler.com/tiles/satellite-v2/tiles.json'
+const SATELLITE_ID = 'satellite'
+const BASE_LAYER_TYPES = new Set(['background', 'fill', 'hillshade'])
 // MapTiler's terrain, as terrain RGB tiles (Mapbox's encoding).
 const DEM_URL = 'https://api.maptiler.com/tiles/terrain-rgb-v2/tiles.json'
 const DEM_SOURCE_ID = 'terrain-dem'
@@ -150,9 +158,23 @@ function prefetchWhenIdle() {
   )
 }
 
+function addSatellite() {
+  if (!map || map.getSource(SATELLITE_ID)) return
+  map.addSource(SATELLITE_ID, { type: 'raster', url: `${SATELLITE_URL}?key=${props.mapKey}`, tileSize: 512 })
+  const firstOverlay = map.getStyle().layers.find((layer) => !BASE_LAYER_TYPES.has(layer.type))?.id
+  map.addLayer({ id: SATELLITE_ID, type: 'raster', source: SATELLITE_ID }, firstOverlay)
+  showBasemap()
+}
+
+/** Show or hide the satellite imagery; a hidden layer's tiles aren't fetched. */
+function showBasemap() {
+  if (map?.getLayer(SATELLITE_ID)) map.setLayoutProperty(SATELLITE_ID, 'visibility', settings.satellite ? 'visible' : 'none')
+}
+
 /** (Re)add the overlay; a style change drops every source and layer. */
 function addForecastLayer() {
   if (!map || map.getSource(EXTENT_SOURCE_ID)) return
+  addSatellite()
   applyTerrain(props.terrain)
   map.addSource(EXTENT_SOURCE_ID, { type: 'geojson', data: extent(props.layer) })
   // Draw beneath the first label layer so place names stay readable over the forecast.
@@ -316,8 +338,10 @@ onMounted(() => {
       ? { center: [...settings.mapView.center] as [number, number], zoom: settings.mapView.zoom }
       : { bounds: DEFAULT_VIEW, fitBoundsOptions: { padding: 40 } }),
   })
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
+  // Bottom-corner controls stack upwards in the order they're added: the scale, zoom and compass, then the basemap.
   map.addControl(new maplibregl.ScaleControl(), 'bottom-right')
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right')
+  map.addControl(basemapControl, 'bottom-right')
   map.on('style.load', addForecastLayer)
   map.on('idle', prefetchWhenIdle)
   map.on('moveend', () => {
@@ -397,6 +421,17 @@ watch(
   () => props.opacity,
   () => syncFrames(),
 )
+
+watch(() => settings.satellite, showBasemap)
+
+// The basemap button is Vue's (a MapButton, teleported in) inside a MapLibre control, so it stacks with the zoom
+// buttons in their corner.
+const basemapElement = document.createElement('div')
+basemapElement.className = 'maplibregl-ctrl basemap-control'
+const basemapControl: maplibregl.IControl = {
+  onAdd: () => basemapElement,
+  onRemove: () => basemapElement.remove(),
+}
 </script>
 
 <template>
@@ -410,6 +445,15 @@ watch(
     >
       {{ hover.text }}
     </div>
+    <Teleport :to="basemapElement">
+      <MapButton
+        :label="settings.satellite ? 'Show the topo map' : 'Show satellite imagery'"
+        @click="setSatellite(!settings.satellite)"
+      >
+        <MapIcon v-if="settings.satellite" aria-hidden="true" />
+        <Satellite v-else aria-hidden="true" />
+      </MapButton>
+    </Teleport>
     <div v-if="menu" ref="menuElement" class="point-menu-popup dropdown-menu show shadow p-0" :style="menuStyle">
       <slot name="point-menu" :lng-lat="menu.lngLat" :value="menu.value" :close="closeMenu"></slot>
     </div>
@@ -438,6 +482,61 @@ watch(
   position: absolute;
   z-index: 3;
   margin: 0;
+}
+
+/* MapLibre's zoom and compass buttons as a column of MapButtons (src/components/MapButton.vue): white circles. */
+.forecast-map :deep(.maplibregl-ctrl-bottom-right .maplibregl-ctrl) {
+  margin: 0 10px 8px 0;
+}
+
+.forecast-map :deep(.maplibregl-ctrl-bottom-right .maplibregl-ctrl-scale) {
+  margin-bottom: 10px;
+}
+
+/* Phones pinch to zoom, and the controls panel docks along the bottom, beside the buttons: no room for the scale. */
+@media (max-width: 575.98px) {
+  .forecast-map :deep(.maplibregl-ctrl-scale) {
+    display: none;
+  }
+}
+
+.forecast-map :deep(.maplibregl-ctrl-group) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.forecast-map :deep(.maplibregl-ctrl-group button) {
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background-color: var(--up-overlay-label-bg);
+  box-shadow: 0 2px 8px var(--up-overlay-shadow);
+  transition: transform 0.15s ease;
+}
+
+.forecast-map :deep(.maplibregl-ctrl-group button + button) {
+  border-top: none;
+}
+
+/* MapLibre greys buttons in its controls on hover, the basemap button too */
+.forecast-map :deep(.maplibregl-ctrl button:not(:disabled):hover) {
+  background-color: var(--up-overlay-label-bg);
+  transform: translateY(-1px);
+}
+
+.forecast-map :deep(.maplibregl-ctrl-group button:focus:only-child),
+.forecast-map :deep(.maplibregl-ctrl-group button:focus:first-child),
+.forecast-map :deep(.maplibregl-ctrl-group button:focus:last-child) {
+  border-radius: 50%;
+}
+
+.forecast-map :deep(.maplibregl-ctrl-group button:focus-visible) {
+  box-shadow: 0 0 0 0.25rem var(--bs-focus-ring-color);
 }
 
 /* The marker is created outside Vue (maplibregl.Marker), so its style can't be scoped. */

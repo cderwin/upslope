@@ -71,11 +71,13 @@ const steps = computed(() =>
   width: min(360px, calc(100% - 20px));
 }
 
-/* On phones the controls dock at the bottom, so the legend goes to the top. */
+/* On phones the controls dock at the bottom, so the legend goes to the top, clear of the buttons down the right. */
 @media (max-width: 575.98px) {
   .map-legend {
     bottom: auto;
     top: 10px;
+    width: auto;
+    right: 60px;
   }
 }
 

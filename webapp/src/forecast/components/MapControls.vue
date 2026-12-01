@@ -17,8 +17,6 @@ const props = defineProps<{
   loadProgress: number
   /** 0–1 */
   opacity: number
-  /** The ⋮ menu has items only on phones (where it stands in for the navbar), so hide it on larger screens. */
-  menuPhoneOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -112,7 +110,7 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
               </template>
             </template>
           </select>
-          <div v-if="$slots.menu" class="dropdown" :class="{ 'd-sm-none': menuPhoneOnly }">
+          <div v-if="$slots.menu" class="dropdown">
             <button
               type="button"
               class="btn btn-sm btn-link text-body-secondary border icon-button corner-button"
@@ -231,11 +229,15 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
   margin-inline: calc(-1 * var(--bs-card-spacer-x));
 }
 
-/* On phones, dock at the bottom so the map's zoom buttons stay clear, above the scale bar (bottom right). */
+/* On phones, dock at the bottom, above the map's attribution and clear of its buttons down the right edge. */
 @media (max-width: 575.98px) {
-  .map-controls {
+  .map-controls,
+  .map-controls.collapsed {
     top: auto;
-    bottom: 84px;
+    bottom: 36px;
+    width: auto;
+    right: 60px;
+    max-width: none;
   }
 }
 

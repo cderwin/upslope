@@ -11,17 +11,16 @@ same lightness look equally heavy), with values for both themes:
 
 | Group | Tokens | Use |
 | --- | --- | --- |
-| Surfaces | `--up-bg`, `--up-nav-bg`, `--up-surface`, `--up-raised`, `--up-line` | Page, navbar, panels/cards/popovers, inputs/chips/hovered rows, borders/gridlines |
+| Surfaces | `--up-bg`, `--up-surface`, `--up-raised`, `--up-line` | Page, panels/cards/popovers, inputs/chips/hovered rows, borders/gridlines |
 | Text | `--up-ink`, `--up-muted`, `--up-link`, `--up-on-accent` | Primary text, secondary text and axis labels, links, text on accent fills |
 | Accent | `--up-accent` | Primary buttons, active states, focus |
-| Navbar | `--up-nav-ink`, `--up-nav-muted`, `--up-nav-link` | The navbar stays dark navy in the light theme; in dark these alias ink/muted/link |
 | Charts | `--up-series-1` … `--up-series-10`, `--up-night` | One series color per model; night shading |
 | Status | `--up-{good,watch,warning,danger}` and `-bg` / `-fg` | Dots, icons and lines; tinted chip fill and its text |
-| Imagery | `--up-map-extent`, `--up-overlay-*` | Drawn over the satellite map and annotation images, so the same in both themes |
-| Brand mark | `--up-mark-bg`, `--up-mark-rock`, `--up-mark-snow`, `--up-mark-shade` | The logo's tile, mountain, snow and clouds, and cloud undersides; the same in both themes, like the navbar |
+| Imagery | `--up-map-extent`, `--up-overlay-*` | Drawn over the map and annotation images, so the same in both themes; the map's round white buttons are `--up-overlay-label-bg` / `-ink` |
+| Brand mark | `--up-mark-bg`, `--up-mark-rock`, `--up-mark-snow`, `--up-mark-shade` | The logo's tile, mountain, snow and clouds, and cloud undersides; the same in both themes |
 
 Bootstrap is themed from these in `src/styles/bootstrap-theme.scss`: its runtime
-`--bs-*` variables, buttons, forms, navbar, modals, dropdowns, tables and the
+`--bs-*` variables, buttons, forms, modals, dropdowns, tables and the
 contextual classes (`text-bg-success` → good, `warning` → warning, `danger` →
 danger, `info` → accent). Use stock Bootstrap components and classes; style a
 component yourself only when Bootstrap has nothing for it.
@@ -32,8 +31,8 @@ first.
 ## Code (`src/theme/`)
 
 - `useTheme()`: the theme (`dark` | `light`), `setTheme`, `toggle`. It starts from
-  `localStorage.upslopeTheme`, else the OS preference, else dark; the navbar's
-  sun/moon and Settings change it.
+  `localStorage.upslopeTheme`, else the OS preference, else dark; Settings
+  changes it.
 - `charts.ts`: `modelColor(model)` (a model's `--up-series-N`, keyed by model id,
   never by index), `modelColorVar(model)` for the DOM, `chartChrome()` /
   `useChartChrome()` (gridlines, ticks, night, now, tooltip, font), and
@@ -47,9 +46,9 @@ The logo is a glaciated volcano under a stacked lenticular cap cloud (the kind
 upslope flow builds over Rainier), on a rounded square tile. It appears in two
 places, drawn from the same 64×64 shapes:
 
-- **Navbar**: `src/components/UpslopeMark.vue`, beside the "Upslope" wordmark,
-  colored from the `--up-mark-*` tokens. The navbar is navy in both themes, so
-  the mark is too. It's decorative (`aria-hidden`); the wordmark is the label.
+- **About**: `src/components/UpslopeMark.vue`, beside the dialog's title,
+  colored from the `--up-mark-*` tokens, navy in both themes. It's decorative
+  (`aria-hidden`); the title is the label.
 - **Favicon**: `public/favicon.svg`. A favicon can't read the app's CSS, so it
   holds the token colors as hex, and follows the browser's color scheme: the navy
   tile in dark mode, a pale sky-blue tile with white snow and clouds in light

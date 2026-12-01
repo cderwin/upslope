@@ -21,20 +21,36 @@ npm run typecheck
 | `/annotation/:maptype/:image`     | `annotation-image` | Same tool, deep-linked to one image           |
 | `/map`                            | `map`              | Forecast map, first layer selected            |
 | `/map/:model/:layer`              | `map-layer`        | Same map, deep-linked (`?hour=&opacity=&run=`); `?point=lat,lon` opens that point's forecast |
-| `/soundings/:station?`            | `soundings`        | Latest sounding from a station (default: nearest Seattle) |
-| `/about`                          | `about`            | Project description and credits               |
+| `/soundings/:station?`            | `soundings`        | Redirects to `/map?soundings=<station>`        |
+| `/about`                          | `about`            | Redirects to `/map?about`                      |
 | anything else                     | `not-found`        | 404                                           |
 
 The dropdowns drive the router, so the current selection is always reflected in
 the URL and can be shared.
 
-The **Annotation** nav link appears only while an admin token is stored; the
-page itself still works by URL and asks for the token. The gear button in the
-navbar opens **Settings** (`src/settings/`): log in or out (store or clear the
-token), pick the theme and units, set the playback speed, turn the map's 3D
-terrain on or off and pick a default model for the map. Settings are kept in
-`localStorage`, along with whether the map's controls are collapsed. The navbar's
-sun/moon switches between the dark (default) and light themes.
+The map is the app: there's no navbar. Down its top-right corner, round white
+buttons (`src/components/MapButton.vue`, Lucide icons) open everything else over
+it:
+
+| Button | Opens |
+| --- | --- |
+| **Soundings** (balloon) | `SoundingsDialog`, at `?soundings=<station>` (a bare `?soundings`: the nearest station to Seattle) |
+| **About** (info) | `AboutDialog`, at `?about` |
+| **Model runs** (activity, with the status dot) | `RunStatusDialog` (below) |
+| **Settings** (gear) | `SettingsDialog` |
+| **Annotation** (pen) | The annotation page; shown only while an admin token is stored (the page still works by URL and asks for the token) |
+
+Dialogs at a URL parameter (`?point=`, `?soundings=`, `?about`;
+`src/router/useQueryDialog.ts`) can be linked to and reloaded, and Back closes
+them. The bottom-right corner holds the basemap button (satellite imagery or the
+topo map, remembered with the settings), MapLibre's zoom and compass buttons,
+restyled as the same white circles, and the scale bar.
+
+**Settings** (`src/settings/`): log in or out (store or clear the token), pick
+the theme and units, set the playback speed, turn the map's 3D terrain on or off
+and pick a default model for the map. Settings are kept in `localStorage`, along
+with whether the map's controls are collapsed, the basemap and where the map
+last looked.
 
 The look comes from design tokens: see [STYLE.md](STYLE.md) (colors, Geist,
 theming Bootstrap, and the lint rules that keep them consistent).
@@ -42,11 +58,11 @@ theming Bootstrap, and the lint rules that keep them consistent).
 ## Icon
 
 The logo, a glaciated volcano under a stacked lenticular cap cloud, sits beside
-the "Upslope" wordmark in the navbar and is the favicon:
+the About dialog's title and is the favicon:
 
 | File | Use |
 | --- | --- |
-| `src/components/UpslopeMark.vue` | The navbar mark (inline SVG, `size` prop in px, default 28), colored from the `--up-mark-*` tokens |
+| `src/components/UpslopeMark.vue` | The mark in About (inline SVG, `size` prop in px, default 28), colored from the `--up-mark-*` tokens |
 | `public/favicon.svg` | The favicon and the source for the two below; navy tile in dark mode, sky-blue tile in light mode (`prefers-color-scheme`) |
 | `public/favicon.ico` | 16, 32 and 48 px, for browsers without SVG favicons |
 | `public/apple-touch-icon.png` | 180 px, for iOS home screens |
@@ -55,14 +71,10 @@ Vite copies `public/` to the root of `dist/`, and `index.html` links all three.
 To change the mark, see "Brand mark" in [STYLE.md](STYLE.md): the component and
 the SVG share their shapes, and the ICO and PNG are rendered from the SVG.
 
-On phones (narrower than Bootstrap's `sm`, 576px) there is no navbar: the map
-fills the screen, and its ⋮ menu has **Model runs** (with the status dot) and
-**Settings** instead. The other pages still work by URL.
-
-The dot beside the gear (green when every model synced, blue while the sync is
+The dot on the **Model runs** button (green when every model synced, blue while the sync is
 checking, amber if it's overdue or skipped a model, red if a model failed, from
 `/fx/status` refreshed every minute, `src/forecast/status.ts`) opens
-`RunStatusDialog` from any page: when the sync last checked, then a collapsible
+`RunStatusDialog`: when the sync last checked, then a collapsible
 section per model, all collapsed when it opens, each with a summary badge in its
 header; expanded, it shows the latest run, what the last check did (runs
 archived and drawn, warnings, errors) and every kept run.
@@ -119,8 +131,10 @@ banner linking back to the latest; an unknown run lists the available ones.
 Runs are published once complete, so there's nothing to preview while one is
 coming in.
 
-The basemap is MapTiler's `hybrid` style (satellite imagery with roads and
-place names). Each frame is a PMTiles archive of 512 px WebP tiles in Web
+The basemap is MapTiler's `outdoor-v2` topo map, with MapTiler's satellite
+imagery drawn over its landcover and hillshade but under its contours, roads,
+trails and labels; the basemap button shows or hides the imagery (hidden, its
+tiles aren't fetched, and the style never reloads). Each frame is a PMTiles archive of 512 px WebP tiles in Web
 Mercator (see `python/README.md`), drawn as a MapLibre raster source through the
 `pmtiles://` protocol (`src/forecast/tiles.ts`), beneath the basemap's labels,
 with a burnt-orange outline around the frames' data (the manifest's `extent`:
@@ -146,9 +160,9 @@ the offset alongside; the run
 time (UTC) is in the model picker, and a run other than the latest gets a badge.
 The button in the panel's top-left corner collapses it to the valid time and
 playback buttons (remembered with the other settings), and the ⋮ beside the
-variable picker holds extra actions, shown only when there are any (on phones,
-always: it stands in for the navbar). On phones the panel docks at the bottom,
-above the scale bar.
+variable picker holds extra actions, shown only when there are any. On phones
+the panel docks at the bottom, beside the map's buttons, and the scale bar is
+hidden.
 
 Layers with a `legend` in their manifest (colors chosen by the sync, not an
 upstream image) show it bottom left (top left on phones), with the model's
@@ -198,7 +212,7 @@ in Settings (imperial by default; the server sends metric,
 
 ## Soundings
 
-`/soundings` draws a skew-T log-P diagram of a station's most recent upper-air
+The Soundings dialog (`?soundings=<station>`) draws a skew-T log-P diagram of a station's most recent upper-air
 sounding. Both come straight from the Iowa Environmental Mesonet, which allows
 cross-origin requests: the station list from
 `https://mesonet.agron.iastate.edu/geojson/network/RAOB.geojson` (stations whose
@@ -208,7 +222,7 @@ converts levels to the chart's units (wind from knots to m/s) and drops those
 without a temperature and dewpoint.
 
 The station picker searches by id, name and state and lists stations nearest
-Seattle first, with distances in miles; the page opens on the nearest one.
+Seattle first, with distances in miles; the dialog opens on the nearest one.
 Station elevation and heights on the chart are in feet; the chart draws
 temperatures in °C and wind in knots.
 
@@ -241,8 +255,8 @@ someone else changed the draft first.
 ## Layout
 
 ```
-src/router/                    Route table
-src/components/                UpslopeMark (the logo, in the navbar)
+src/router/                    Route table; useQueryDialog (dialogs opened by a URL parameter)
+src/components/                MapButton (round buttons over the map), AboutDialog, UpslopeMark (the logo)
 src/views/                     One component per route
 src/forecast/
   types.ts                     Forecast API types (status, run manifests) and map layers
@@ -257,7 +271,7 @@ src/admin/
 src/soundings/
   api.ts                       IEM stations and soundings, unit conversion
   skewt.ts                     Typed wrapper over skewt-plus
-  components/                  StationPicker (searchable combobox), SkewTChart
+  components/                  SoundingsDialog, StationPicker (searchable combobox), SkewTChart
 src/pointForecast/
   types.ts                     /fx/point response
   point.ts                     ?point= parsing

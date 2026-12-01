@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <!--
     Upslope's mark: a glaciated volcano under a stacked lenticular cap cloud. The source for favicon.ico and
-    apple-touch-icon.png; the navbar draws the same shapes (src/components/UpslopeMark.vue) from tokens.
+    apple-touch-icon.png; the About dialog draws the same shapes (src/components/UpslopeMark.vue) from tokens.
     Hex values here are the OKLCH design colors converted (see webapp/STYLE.md, "Brand mark"); a favicon can't
     read the app's CSS variables. The tile follows the browser's color scheme.
   -->
