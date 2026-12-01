@@ -25,7 +25,8 @@
 #
 # layers        What the map shows, by id, in the order the map lists them. Layers with the same id are one
 #               choice on the map, with a model to pick among the models that have it.
-#   name, group   Display name, and the heading it's listed under.
+#   name, group   Display name, and the heading it's listed under (a button on the map's layer rail).
+#   short         Label among its group's layers on the map, e.g. Depth (defaults to name).
 #   from          The archived variable(s) a gridded layer is drawn from. Layers without one are image-only (UW
 #                 WRF draws them).
 #   derive        value (the default); wind_speed (from [u, v]); sum (a sum variable's amounts over the last
@@ -106,31 +107,32 @@ variables:
 
 layers:
   surface-temp:
-    {name: Surface temperature, group: Temperature, from: temperature_2m, scale: temperature_f, values: {step: 0.1, min: -80, max: 140}}
+    {name: Surface temperature, short: Surface, group: Temperature, from: temperature_2m, scale: temperature_f, values: {step: 0.1, min: -80, max: 140}}
+  freezing-level:
+    {name: Freezing level, short: Freezing level, group: Temperature, from: freezing_level, scale: height_ft, values: {step: 1, min: 0, max: 30000}}
   10m-wind-speed:
     name: 10m wind speed
+    short: 10 m speed
     group: Wind
     from: [wind_u_10m, wind_v_10m]
     derive: wind_speed
     scale: wind_mph
     values: {step: 0.1, min: 0, max: 250}
   3-hour-precip:
-    {name: 3-hour precipitation, group: Precipitation, from: precipitation, derive: sum, hours: 3, scale: precip_in, values: {step: 0.001, min: 0, max: 20}}
+    {name: 3-hour precipitation, short: 3 h, group: Precipitation, from: precipitation, derive: sum, hours: 3, scale: precip_in, values: {step: 0.001, min: 0, max: 20}}
   6-hour-precip:
-    {name: 6-hour precipitation, group: Precipitation, from: precipitation, derive: sum, hours: 6, scale: precip_in, values: {step: 0.001, min: 0, max: 30}}
+    {name: 6-hour precipitation, short: 6 h, group: Precipitation, from: precipitation, derive: sum, hours: 6, scale: precip_in, values: {step: 0.001, min: 0, max: 30}}
   snow:
-    {name: 3-hour snowfall, group: Snow, from: snowfall, derive: sum, hours: 3, scale: snow_in, values: {step: 0.01, min: 0, max: 100}}
-  model-snow: {name: 3-hour model snowfall, group: Snow}
+    {name: 3-hour snowfall, short: 3 h, group: Snow, from: snowfall, derive: sum, hours: 3, scale: snow_in, values: {step: 0.01, min: 0, max: 100}}
+  model-snow: {name: 3-hour model snowfall, short: 3 h model, group: Snow}
   accumulated-snowfall:
-    {name: Accumulated snowfall, group: Snow, from: snowfall, derive: accumulated, scale: snow_in, values: {step: 0.01, min: 0, max: 600}}
+    {name: Accumulated snowfall, short: Total, group: Snow, from: snowfall, derive: accumulated, scale: snow_in, values: {step: 0.01, min: 0, max: 600}}
   snow-depth:
-    {name: Snow depth, group: Snow, from: snow_depth, scale: snow_depth_in, values: {step: 0.01, min: 0, max: 600}}
-  freezing-level:
-    {name: Freezing level, group: Freezing level, from: freezing_level, scale: height_ft, values: {step: 1, min: 0, max: 30000}}
+    {name: Snow depth, short: Depth, group: Snow, from: snow_depth, scale: snow_depth_in, values: {step: 0.01, min: 0, max: 600}}
   cloud-cover:
-    {name: Cloud cover, group: Clouds, from: cloud_cover, scale: cloud_pct, values: {step: 0.5, min: 0, max: 100}}
-  integrated-cloud: {name: Integrated cloud, group: Clouds}
-  longwave: {name: Outgoing longwave radiation, group: Clouds}
+    {name: Cloud cover, short: Cover, group: Clouds, from: cloud_cover, scale: cloud_pct, values: {step: 0.5, min: 0, max: 100}}
+  integrated-cloud: {name: Integrated cloud, short: Integrated, group: Clouds}
+  longwave: {name: Outgoing longwave radiation, short: Longwave, group: Clouds}
 
 default_model: uwwrf_4km
 

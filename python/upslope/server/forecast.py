@@ -64,11 +64,13 @@ class VariableStatus:
         id: Layer id.
         name: Display name.
         group: Heading it's listed under, e.g. `Snow`.
+        short: Short label beside its group's button, e.g. `Depth` (the layer's name if the config gives none).
     """
 
     id: str
     name: str
     group: str | None = None
+    short: str = ""
 
 
 @define
@@ -208,7 +210,11 @@ class StatusCache:
                 )
             )
         shown = {layer.id for model in config.map_models for layer in config.map_layers(model)}
-        variables = [VariableStatus(layer.id, layer.name, layer.group) for layer in config.layers if layer.id in shown]
+        variables = [
+            VariableStatus(layer.id, layer.name, layer.group, layer.short or layer.name)
+            for layer in config.layers
+            if layer.id in shown
+        ]
         sync = self._sync
         overdue = sync is not None and self._now() > sync.overdue_after
         return ForecastStatus(models, variables, config.default_model, config.domain, self._data_url, sync, overdue)

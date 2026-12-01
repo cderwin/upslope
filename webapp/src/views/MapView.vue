@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { useRoute, useRouter } from 'vue-router'
 import MapButton from '@/components/MapButton.vue'
 import ForecastMap from '@/forecast/components/ForecastMap.vue'
+import LayerRail from '@/forecast/components/LayerRail.vue'
 import MapControls from '@/forecast/components/MapControls.vue'
 import MapLegend from '@/forecast/components/MapLegend.vue'
 import {
@@ -93,7 +94,7 @@ const availableRuns = computed<RunRef[]>(() =>
 )
 const problem = computed(() => error.value || noForecast.value)
 
-const { index, frames, frame, playing, loadProgress, seekHour, step } = usePlayback(
+const { index, frames, frame, playing, loaded, seekHour, step } = usePlayback(
   layer,
   computed(() => settings.frameIntervalMs),
 )
@@ -286,6 +287,8 @@ function stepOpacity(delta: 1 | -1) {
   opacity.value = Math.min(Math.max(Math.round(opacity.value * 10 + delta) / 10, 0), 1)
 }
 
+const rail = ref<InstanceType<typeof LayerRail>>()
+
 function onKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
   if (target?.closest('input, select, textarea, button')) return
@@ -295,7 +298,9 @@ function onKeydown(event: KeyboardEvent) {
   else if (event.key === 'ArrowRight') step(1)
   else if (event.key === '[') stepOpacity(-1)
   else if (event.key === ']') stepOpacity(1)
-  else return
+  else if (/^[1-9]$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
+    rail.value?.activate(Number(event.key) - 1) // a layer group; again, its next layer
+  } else return
   event.preventDefault()
 }
 
@@ -363,17 +368,16 @@ onBeforeUnmount(() => {
         </template>
       </ForecastMap>
       <MapLegend :name="layer.name" :legend="layer.legend" :attribution="layer.attribution" />
+      <LayerRail ref="rail" :groups="variableOptions" :selected="selection.variable" @select="selectVariable" />
       <MapControls
         v-model:index="index"
         :opacity="opacity"
         v-model:playing="playing"
-        :variables="variableOptions"
         :models="modelOptions"
         :selection="selection"
         :layer="layer"
         :hours="hours"
-        :load-progress="loadProgress"
-        @select-variable="selectVariable"
+        :loaded="loaded"
         @select-model="selectModel"
         @step="step"
         @step-opacity="stepOpacity"

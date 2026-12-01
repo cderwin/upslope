@@ -35,6 +35,8 @@ interface Settings {
   mapView: MapView | null
   /** The map's base: satellite imagery under the topo map's lines and labels, or the topo map alone. */
   satellite: boolean
+  /** The layer last shown from each of the layer rail's groups (by group name), so a group's button goes back to it. */
+  groupLayers: Record<string, string>
 }
 
 function clampInterval(ms: number): number {
@@ -51,6 +53,7 @@ function readStored(): Settings {
     units: 'imperial',
     mapView: null,
     satellite: true,
+    groupLayers: {},
   }
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>
@@ -60,6 +63,11 @@ function readStored(): Settings {
     if (typeof stored.controlsCollapsed === 'boolean') settings.controlsCollapsed = stored.controlsCollapsed
     if (stored.units === 'imperial' || stored.units === 'metric') settings.units = stored.units
     if (typeof stored.satellite === 'boolean') settings.satellite = stored.satellite
+    if (stored.groupLayers && typeof stored.groupLayers === 'object') {
+      for (const [group, layer] of Object.entries(stored.groupLayers)) {
+        if (typeof layer === 'string') settings.groupLayers[group] = layer
+      }
+    }
     const view = stored.mapView
     if (
       view &&
@@ -115,6 +123,10 @@ export function setMapView(view: MapView): void {
 
 export function setSatellite(enabled: boolean): void {
   state.satellite = enabled
+}
+
+export function setGroupLayer(group: string, layer: string): void {
+  state.groupLayers[group] = layer
 }
 
 /** Whether the Settings dialog is open: the map's Settings button opens it. */

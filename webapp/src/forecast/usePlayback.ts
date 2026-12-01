@@ -14,8 +14,10 @@ export function usePlayback(layer: Ref<ForecastLayer | undefined>, intervalMs: R
 
   const frames = computed(() => layer.value?.frames ?? [])
   const frame = computed(() => frames.value[index.value])
+  /** Whether each frame's tiles are ready. */
+  const loaded = computed(() => frames.value.map((f) => ready.has(f.url)))
   const loadProgress = computed(() =>
-    frames.value.length ? frames.value.filter((f) => ready.has(f.url)).length / frames.value.length : 1,
+    loaded.value.length ? loaded.value.filter(Boolean).length / loaded.value.length : 1,
   )
 
   /** Select the frame whose hour is closest to `hour`. */
@@ -52,5 +54,5 @@ export function usePlayback(layer: Ref<ForecastLayer | undefined>, intervalMs: R
   })
   onScopeDispose(() => clearInterval(timer))
 
-  return { index, frames, frame, playing, loadProgress, seekHour, step }
+  return { index, frames, frame, playing, loaded, loadProgress, seekHour, step }
 }

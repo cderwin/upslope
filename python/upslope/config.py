@@ -175,6 +175,7 @@ class Layer:
         hours: The interval of a `sum`.
         scale: Color scale (a key of `upslope.sync.scales.SCALES`), which also sets the display units.
         values: How its numbers are stored for the map's value readout, in the scale's display units.
+        short: Short label beside its group's button on the map, e.g. `Depth` (defaults to `name`).
     """
 
     id: str
@@ -185,6 +186,7 @@ class Layer:
     hours: int | None = None
     scale: str | None = None
     values: ValueQuantization | None = None
+    short: str | None = None
 
     def __attrs_post_init__(self) -> None:
         from upslope.sync.scales import SCALES
