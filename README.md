@@ -126,6 +126,7 @@ fly storage create                # once: provisions Tigris and sets the AWS_* s
 fly secrets set ADMIN_TOKEN=...   # once
 # once: the public forecasts bucket (public read, CORS for GET/HEAD with Range from the app's origin; see python/README.md)
 fly secrets set PUBLIC_BUCKET_NAME=upslope-data-public PUBLIC_DATA_URL=https://upslope-data-public.t3.tigrisfiles.io/forecasts
+fly volumes create archive_cache --size 40 --region sjc   # once: the web machine's cache of runs and the DEM
 ```
 
 **Merging to `main` deploys.** GitHub Actions (`.github/workflows/`) runs:

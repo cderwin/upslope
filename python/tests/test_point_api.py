@@ -137,12 +137,14 @@ def test_cache_reuses_complete_downloads_and_drops_partial_ones(tmp_path: Path) 
     asyncio.run(cache(storage, tmp_path).refresh())
     stale = tmp_path / "cache" / "fine" / (run_key(RUN - timedelta(hours=6)) + PARTIAL)
     stale.mkdir()
+    retired = tmp_path / "cache" / "retired_model" / run_key(RUN)  # a model since taken out of the config
+    retired.mkdir(parents=True)
 
     storage.listed.clear()
     restarted = cache(storage, tmp_path)  # a server restart with the disk intact
     forecast = asyncio.run(_refresh_then_point(restarted, elevation=1000))
     assert storage.listed == []  # the run on disk is complete, so it's used as it is
-    assert not stale.exists()
+    assert not stale.exists() and not retired.parent.exists()
     assert forecast.variables["temperature_2m"].series["fine"][0] == 10
 
 
