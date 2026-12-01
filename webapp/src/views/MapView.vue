@@ -4,7 +4,7 @@ import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch 
 import { useRoute, useRouter } from 'vue-router'
 import MapButton from '@/components/MapButton.vue'
 import AvalancheLegend from '@/avalanche/components/AvalancheLegend.vue'
-import { useAvalancheForecast } from '@/avalanche/api'
+import { AVALANCHE_GROUP, AVALANCHE_LAYER, useAvalancheForecast } from '@/avalanche/api'
 import ForecastMap from '@/forecast/components/ForecastMap.vue'
 import LayerRail from '@/forecast/components/LayerRail.vue'
 import MapControls from '@/forecast/components/MapControls.vue'
@@ -27,13 +27,14 @@ import {
   variableGroups,
   type Choices,
   type LoadedLayers,
+  type Selection,
 } from '@/forecast/selection'
 import { openRunStatus, setStatus, statusLabel, statusTone } from '@/forecast/status'
 import type { ForecastLayer, ForecastStatus, LngLat, RunRef } from '@/forecast/types'
 import { usePlayback } from '@/forecast/usePlayback'
 import { adminToken } from '@/admin/token'
 import { useAnnotationStore } from '@/annotation/store'
-import { openSettings, setAvalanche, settings } from '@/settings/settings'
+import { openSettings, settings } from '@/settings/settings'
 import PointMenu from '@/pointForecast/components/PointMenu.vue'
 import { pointFromParam, pointParam } from '@/pointForecast/point'
 import { useQueryDialog } from '@/router/useQueryDialog'
@@ -43,8 +44,8 @@ const PointForecastDialog = defineAsyncComponent(() => import('@/pointForecast/c
 const SoundingsDialog = defineAsyncComponent(() => import('@/soundings/components/SoundingsDialog.vue'))
 const AboutDialog = defineAsyncComponent(() => import('@/components/AboutDialog.vue'))
 
-/** Route params, so the selected model and variable (layer) are a shareable URL under /map. */
-const props = defineProps<{ model?: string; layer?: string }>()
+/** The layer from the URL (`/map/<layer>`): a variable, or the avalanche layer; the model is `?model=`. */
+const props = defineProps<{ layer?: string }>()
 
 const DEFAULT_OPACITY = 0.7
 
@@ -61,14 +62,30 @@ const error = ref('')
 const runQuery = computed(() => (typeof route.query.run === 'string' ? route.query.run : undefined))
 const runPath = computed(() => (runQuery.value === undefined ? null : runPathFromParam(runQuery.value)))
 
+/** The avalanche layer: avalanche forecast zones, shown instead of a forecast layer, with no model or time. */
+const isAvalanche = computed(() => props.layer === AVALANCHE_LAYER)
+const queryModel = computed(() => (typeof route.query.model === 'string' ? route.query.model : undefined))
+/** The forecast layer last shown, which the map keeps (hidden) on the avalanche layer, so going back is instant. */
+const lastForecast = ref<Selection | null>(null)
+
 const choices = computed<Choices | null>(() => {
   if (!status.value) return null
   const loaded: LoadedLayers = {}
   for (const [model, layers] of Object.entries(modelLayers.value)) loaded[model] = new Set(layers.map((l) => l.id))
   return { status: status.value, runPath: runPath.value, loaded, preferred: settings.defaultModel }
 })
-const selection = computed(() => (choices.value ? resolveSelection(choices.value, props.model, props.layer) : null))
-const variableOptions = computed(() => (choices.value ? variableGroups(choices.value) : []))
+const selection = computed(() => {
+  if (!choices.value) return null
+  const requested = isAvalanche.value
+    ? { model: lastForecast.value?.model, variable: lastForecast.value?.variable }
+    : { model: queryModel.value, variable: props.layer }
+  return resolveSelection(choices.value, requested.model, requested.variable)
+})
+watch(selection, (current) => current && !isAvalanche.value && (lastForecast.value = current))
+/** The rail's groups: the forecast variables', then the avalanche layer's. */
+const variableOptions = computed(() => (choices.value ? [...variableGroups(choices.value), AVALANCHE_GROUP] : []))
+/** The layer the rail shows as selected. */
+const railSelected = computed(() => (isAvalanche.value ? AVALANCHE_LAYER : selection.value?.variable ?? ''))
 const modelOptions = computed(() =>
   choices.value && selection.value ? modelChoices(choices.value, selection.value.variable) : [],
 )
@@ -123,41 +140,36 @@ watch([layer, () => frame.value?.hour], ([current, hour]) => {
   if (current && hour !== undefined) lastView = { initialized: current.initialized, hour }
 })
 
-// Mirror the view state into the URL (replace, so playback doesn't flood history), once the selection shows.
-watch([selectedLayer, () => frame.value?.hour, opacity], ([current, hour, alpha]) => {
-  if (!current || current !== layer.value) return
+// Mirror the view state into the URL (replace, so playback doesn't flood history), once the selection shows. The
+// avalanche layer has no model or hour.
+watch([selectedLayer, () => frame.value?.hour, opacity, isAvalanche], ([current, hour, alpha, avalancheShown]) => {
+  if (!avalancheShown && (!current || current !== layer.value)) return
   void router.replace({
-    name: 'map-layer',
-    params: { model: current.model, layer: current.id },
+    name: 'map',
+    params: { layer: avalancheShown ? AVALANCHE_LAYER : current!.id },
     // the rest of the query (the open dialogs) stays
     query: {
       ...route.query,
+      model: avalancheShown ? undefined : current!.model,
       run: runQuery.value,
-      hour: hour === undefined ? undefined : String(hour),
+      hour: avalancheShown || hour === undefined ? undefined : String(hour),
       opacity: String(alpha),
     },
   })
 })
 
-// Avalanche forecast zones over the map: a viewer setting, mirrored into the URL (`?avalanche`) so a link shows them
-// too. A link with it turns them on.
-if ('avalanche' in route.query) setAvalanche(true)
-watch(
-  () => settings.avalanche,
-  (shown) => {
-    if (shown === ('avalanche' in route.query)) return
-    void router.replace({ query: { ...route.query, avalanche: shown ? null : undefined } })
-  },
-  { immediate: true },
+// The avalanche layer's forecasts, fetched while it's shown.
+const avalanche = useAvalancheForecast(isAvalanche)
+const avalancheShown = computed(() => (isAvalanche.value ? avalanche.forecast.value : null))
+const avalancheControls = computed(() =>
+  isAvalanche.value ? { updated: avalanche.forecast.value?.fetched ?? null } : null,
 )
-const avalanche = useAvalancheForecast(computed(() => settings.avalanche))
-const avalancheShown = computed(() => (settings.avalanche ? avalanche.forecast.value : null))
 
 // Admins can send the current frame to the annotation page.
 const annotations = useAnnotationStore()
 
 /** Admins can send a UW WRF frame (a layer with an annotation maptype) to the annotation page. */
-const canAnnotate = computed(() => Boolean(adminToken.token && layer.value?.maptype))
+const canAnnotate = computed(() => Boolean(adminToken.token && layer.value?.maptype && !isAvalanche.value))
 const annotateError = ref('')
 
 async function annotateFrame() {
@@ -171,11 +183,15 @@ async function annotateFrame() {
 }
 
 function show(model: string, variable: string) {
-  void router.replace({ name: 'map-layer', params: { model, layer: variable }, query: route.query })
+  void router.replace({ name: 'map', params: { layer: variable }, query: { ...route.query, model } })
 }
 
 /** Switch variable, keeping the model if it has the variable (else the viewer's, or the config's, default). */
 function selectVariable(variable: string) {
+  if (variable === AVALANCHE_LAYER) {
+    void router.replace({ name: 'map', params: { layer: variable }, query: { ...route.query, model: undefined, hour: undefined } })
+    return
+  }
   const model = choices.value && pickModel(choices.value, variable, selection.value?.model)
   if (model) show(model.id, variable)
 }
@@ -309,12 +325,13 @@ function onKeydown(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
   if (target?.closest('input, select, textarea, button')) return
   if (document.body.classList.contains('modal-open')) return // a dialog covers the map
+  // The avalanche layer has no time steps to play through.
+  if (isAvalanche.value && [' ', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return
   if (event.key === ' ') playing.value = !playing.value
   else if (event.key === 'ArrowLeft') step(-1)
   else if (event.key === 'ArrowRight') step(1)
   else if (event.key === '[') stepOpacity(-1)
   else if (event.key === ']') stepOpacity(1)
-  else if (event.key === 'a' && !event.altKey && !event.ctrlKey && !event.metaKey) setAvalanche(!settings.avalanche)
   else if (/^[1-9]$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
     rail.value?.activate(Number(event.key) - 1) // a layer group; again, its next layer
   } else return
@@ -363,13 +380,13 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-else-if="layer && frame && selection">
-      <div v-if="!layer.latest" class="run-banner alert alert-warning py-1 px-2 mb-0 small shadow-sm">
+      <div v-if="!layer.latest && !isAvalanche" class="run-banner alert alert-warning py-1 px-2 mb-0 small shadow-sm">
         Showing an older model run.
         <a href="#" class="alert-link" @click.prevent="showLatest">Show the latest</a>
       </div>
       <ForecastMap
         :map-key="mapKey"
-        :layer="layer"
+        :layer="isAvalanche ? null : layer"
         :frame-index="index"
         :opacity="opacity"
         :terrain="terrain"
@@ -386,23 +403,14 @@ onBeforeUnmount(() => {
           />
         </template>
       </ForecastMap>
-      <MapLegend :name="layer.name" :legend="layer.legend" :attribution="layer.attribution">
-        <AvalancheLegend
-          v-if="settings.avalanche"
-          :loading="avalanche.loading.value"
-          :error="avalanche.error.value"
-        />
+      <MapLegend v-if="isAvalanche" name="Avalanche danger" :legend="null" :attribution="null">
+        <AvalancheLegend :loading="avalanche.loading.value" :error="avalanche.error.value" />
       </MapLegend>
-      <LayerRail
-        ref="rail"
-        :groups="variableOptions"
-        :selected="selection.variable"
-        :avalanche="settings.avalanche"
-        @select="selectVariable"
-        @avalanche="setAvalanche"
-      />
+      <MapLegend v-else :name="layer.name" :legend="layer.legend" :attribution="layer.attribution" />
+      <LayerRail ref="rail" :groups="variableOptions" :selected="railSelected" @select="selectVariable" />
       <MapControls
         v-model:index="index"
+        :avalanche="avalancheControls"
         :opacity="opacity"
         v-model:playing="playing"
         :models="modelOptions"

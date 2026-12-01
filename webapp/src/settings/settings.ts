@@ -37,8 +37,6 @@ interface Settings {
   satellite: boolean
   /** The layer last shown from each of the layer rail's groups (by group name), so a group's button goes back to it. */
   groupLayers: Record<string, string>
-  /** Avalanche forecast zones are drawn over the map. */
-  avalanche: boolean
 }
 
 function clampInterval(ms: number): number {
@@ -56,7 +54,6 @@ function readStored(): Settings {
     mapView: null,
     satellite: true,
     groupLayers: {},
-    avalanche: false,
   }
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>
@@ -66,7 +63,6 @@ function readStored(): Settings {
     if (typeof stored.controlsCollapsed === 'boolean') settings.controlsCollapsed = stored.controlsCollapsed
     if (stored.units === 'imperial' || stored.units === 'metric') settings.units = stored.units
     if (typeof stored.satellite === 'boolean') settings.satellite = stored.satellite
-    if (typeof stored.avalanche === 'boolean') settings.avalanche = stored.avalanche
     if (stored.groupLayers && typeof stored.groupLayers === 'object') {
       for (const [group, layer] of Object.entries(stored.groupLayers)) {
         if (typeof layer === 'string') settings.groupLayers[group] = layer
@@ -127,10 +123,6 @@ export function setMapView(view: MapView): void {
 
 export function setSatellite(enabled: boolean): void {
   state.satellite = enabled
-}
-
-export function setAvalanche(enabled: boolean): void {
-  state.avalanche = enabled
 }
 
 export function setGroupLayer(group: string, layer: string): void {

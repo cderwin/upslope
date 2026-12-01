@@ -1,18 +1,27 @@
 import type { FeatureCollection } from 'geojson'
 import type maplibregl from 'maplibre-gl'
 import { token } from '@/theme/charts'
-import type { AvalancheForecast, AvalancheZone } from './api'
+import type { AvalancheForecast } from './api'
+import { DANGER_LEVELS, DANGER_TOKENS, NO_RATING_TOKEN, type AvalancheZone } from './zone'
 
-/** The avalanche zones on the map: a GeoJSON source, filled and outlined in each zone's colors from the API. */
+/**
+ * The avalanche layer on the map: a GeoJSON source of every zone, filled in its rating's color (gray without one,
+ * nothing once expired) and outlined in the NAC map's style: black, blue around zones with no rating, and a thick red
+ * at Extreme. Colors are the `--up-avy-*` tokens, read when drawn since MapLibre can't parse OKLCH; they're the same
+ * in both themes.
+ */
 
 const SOURCE_ID = 'avalanche'
 const FILL_ID = 'avalanche-fill'
 const LINE_ID = 'avalanche-line'
-// The NAC's style: a thick red outline at Extreme, where the fill is near black. MapLibre can't parse OKLCH, so the
-// token is read when drawn.
-const EXTREME_TOKEN = '--up-avy-extreme'
 
 const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
+
+const isExtreme: maplibregl.ExpressionSpecification = ['==', ['get', 'level'], 5]
+
+function fillOpacity(opacity: number): maplibregl.ExpressionSpecification {
+  return ['match', ['get', 'kind'], 'empty', 0, opacity]
+}
 
 /**
  * Add the (empty, hidden) zone layers; a style change drops them, so call it on every `style.load`.
@@ -24,13 +33,23 @@ const EMPTY: FeatureCollection = { type: 'FeatureCollection', features: [] }
 export function addAvalancheLayers(map: maplibregl.Map, beforeId: string | undefined): void {
   if (map.getSource(SOURCE_ID)) return
   map.addSource(SOURCE_ID, { type: 'geojson', data: EMPTY })
+  // ['match', level, 1, color1, 2, color2, …, the no-rating color]
+  const levelColor = [
+    'match',
+    ['get', 'level'],
+    ...DANGER_LEVELS.flatMap((level) => [level, token(DANGER_TOKENS[level])]),
+    token(NO_RATING_TOKEN),
+  ] as unknown as maplibregl.ExpressionSpecification
   map.addLayer(
     {
       id: FILL_ID,
       type: 'fill',
       source: SOURCE_ID,
       layout: { visibility: 'none' },
-      paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': ['get', 'fillOpacity'] },
+      paint: {
+        'fill-color': levelColor,
+        'fill-opacity': fillOpacity(0.7),
+      },
     },
     beforeId,
   )
@@ -41,8 +60,15 @@ export function addAvalancheLayers(map: maplibregl.Map, beforeId: string | undef
       source: SOURCE_ID,
       layout: { visibility: 'none', 'line-join': 'round' },
       paint: {
-        'line-color': ['case', ['get', 'extreme'], token(EXTREME_TOKEN), ['get', 'stroke']],
-        'line-width': ['case', ['get', 'extreme'], 3.5, 1.25],
+        'line-color': [
+          'case',
+          ['==', ['get', 'kind'], 'unrated'],
+          token('--up-avy-none-line'),
+          isExtreme,
+          token(DANGER_TOKENS[4]),
+          token('--up-avy-line'),
+        ],
+        'line-width': ['case', isExtreme, 3.5, 1.25],
       },
     },
     beforeId,
@@ -57,7 +83,12 @@ export function showAvalanche(map: maplibregl.Map, forecast: AvalancheForecast |
   for (const id of [FILL_ID, LINE_ID]) map.setLayoutProperty(id, 'visibility', forecast ? 'visible' : 'none')
 }
 
-/** The zone under a point on the screen (expired zones too, which aren't filled), or null. */
+/** The zones' fill opacity (0–1), the layer's opacity control; outlines stay opaque. */
+export function setAvalancheOpacity(map: maplibregl.Map, opacity: number): void {
+  if (map.getLayer(FILL_ID)) map.setPaintProperty(FILL_ID, 'fill-opacity', fillOpacity(opacity))
+}
+
+/** The zone under a point on the screen (unfilled ones too), or null. */
 export function zoneAt(
   map: maplibregl.Map,
   point: maplibregl.PointLike,

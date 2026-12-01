@@ -34,7 +34,7 @@ variables:                   # the standard variables archived; point forecasts 
   precipitation: {name: precipitation (water equivalent), units: mm, kind: sum, values: {step: 0.01, min: 0, max: 300}}
 
 layers:                      # what the map shows, in the order it lists them
-  3-hour-precip:             # in map URLs (/map/<model>/3-hour-precip); don't rename
+  3-hour-precip:             # in map URLs (/map/3-hour-precip?model=<model>); don't rename
     {name: 3-hour precipitation, group: Precipitation, from: precipitation, derive: sum, hours: 3,
      scale: precip_in, values: {step: 0.001, min: 0, max: 20}}
   model-snow: {name: 3-hour model snowfall, group: Snow}   # image-only: no `from`, only UW WRF draws it

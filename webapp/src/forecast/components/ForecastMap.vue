@@ -3,8 +3,9 @@ import { Map as MapIcon, Satellite } from '@lucide/vue'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { AvalancheForecast, AvalancheZone } from '@/avalanche/api'
-import { addAvalancheLayers, showAvalanche, zoneAt } from '@/avalanche/layer'
+import type { AvalancheForecast } from '@/avalanche/api'
+import { addAvalancheLayers, setAvalancheOpacity, showAvalanche, zoneAt } from '@/avalanche/layer'
+import { ratingLabel, type AvalancheZone } from '@/avalanche/zone'
 import { formatValue } from '@/forecast/frameValues'
 import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
@@ -14,7 +15,8 @@ import { token } from '@/theme/charts'
 const props = defineProps<{
   /** MapTiler API key, for the basemap and terrain. */
   mapKey: string
-  layer: ForecastLayer
+  /** The forecast layer shown; null while the avalanche layer is (`avalanche`). */
+  layer: ForecastLayer | null
   /** The frame shown: an index into `layer.frames`. */
   frameIndex: number
   /** 0–1 */
@@ -23,12 +25,12 @@ const props = defineProps<{
   terrain: boolean
   /** A point to mark (the open point forecast's), besides the clicked point while its menu is open. */
   pin?: LngLat | null
-  /** Avalanche forecast zones to draw over the forecast; null (or absent) hides them. */
+  /** The avalanche layer's zones, shown instead of a forecast layer; null (or absent) hides them. */
   avalanche?: AvalancheForecast | null
 }>()
 
 defineSlots<{
-  /** The menu for a clicked point, with the avalanche zone there (if they're shown); `close` closes it. */
+  /** The menu for a clicked point, with the avalanche zone there (on the avalanche layer); `close` closes it. */
   'point-menu'(props: { lngLat: LngLat; value: string | null; zone: AvalancheZone | null; close: () => void }): unknown
 }>()
 
@@ -65,10 +67,10 @@ function bounds(layer: ForecastLayer): maplibregl.LngLatBounds {
   return new maplibregl.LngLatBounds([west, south], [east, north])
 }
 
-/** The outline of the layer's data, closed: its source grid's edges. */
-function extent(layer: ForecastLayer) {
-  const points = layer.extent
-  const ring = [...points, points[0]]
+/** The outline of the layer's data, closed: its source grid's edges (none without a forecast layer). */
+function extent(layer: ForecastLayer | null) {
+  const points = layer?.extent ?? []
+  const ring = points.length ? [...points, points[0]] : []
   return { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: ring } }
 }
 
@@ -122,6 +124,10 @@ function removeFrames() {
 function syncFrames() {
   if (!map || !map.getSource(EXTENT_SOURCE_ID)) return
   const { layer, frameIndex } = props
+  if (!layer) {
+    removeFrames()
+    return
+  }
   const count = layer.frames.length
   const wanted = new Set(Array.from({ length: Math.min(LIVE_FRAMES, count) }, (_, k) => (frameIndex + k) % count))
   for (const [index, id] of live) {
@@ -166,7 +172,7 @@ function syncFrames() {
 let prefetchPending = true
 
 function prefetchWhenIdle() {
-  if (!map || !prefetchPending) return
+  if (!map || !prefetchPending || !props.layer) return
   prefetchPending = false
   prefetch(
     props.layer.frames.map((frame) => frame.url),
@@ -205,6 +211,7 @@ function addForecastLayer() {
   // Over the forecast and its outline, under the basemap's labels
   addAvalancheLayers(map, labelsStartId())
   showAvalanche(map, props.avalanche ?? null)
+  setAvalancheOpacity(map, props.opacity)
   live.clear()
   syncFrames()
   prefetchPending = true
@@ -221,6 +228,7 @@ let hoverRequest = 0
  * data. The value tile under the point loads on first use. */
 async function valueText(lngLat: LngLat): Promise<string | null> {
   const { layer } = props
+  if (!layer) return null
   const valuesUrl = layer.frames[props.frameIndex]?.valuesUrl
   const [west, south, east, north] = layer.bounds
   const [lon, lat] = lngLat
@@ -235,6 +243,12 @@ async function updateHover() {
   const at = pointer
   if (!at || menu.value) {
     hover.value = null
+    return
+  }
+  // On the avalanche layer, the zone under the pointer and its rating, e.g. `Tetons: 2 – Moderate`.
+  const zone = map ? zoneAt(map, [at.x, at.y], props.avalanche ?? null) : null
+  if (zone) {
+    hover.value = { x: at.x, y: at.y, text: `${zone.name}: ${ratingLabel(zone)}` }
     return
   }
   try {
@@ -408,6 +422,7 @@ watch(
     syncFrames()
     prefetchPending = true
     map?.getSource<maplibregl.GeoJSONSource>(EXTENT_SOURCE_ID)?.setData(extent(layer))
+    if (!layer) return
     // Keep the view when flipping between models and variables over the same spot; refit only when the new layer
     // doesn't cover where the viewer is looking (a smaller domain, say).
     const next = bounds(layer)
@@ -447,7 +462,10 @@ watch(
 
 watch(
   () => props.opacity,
-  () => syncFrames(),
+  (opacity) => {
+    syncFrames()
+    if (map) setAvalancheOpacity(map, opacity)
+  },
 )
 
 watch(() => settings.satellite, showBasemap)
@@ -458,6 +476,7 @@ watch(
     if (!map) return
     showAvalanche(map, forecast ?? null)
     if (!forecast) map.getCanvas().style.cursor = ''
+    void updateHover()
   },
 )
 

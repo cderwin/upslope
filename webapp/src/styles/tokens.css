@@ -15,9 +15,17 @@
   --up-overlay-label-ink: oklch(0.2 0.01 265);
   --up-overlay-marker: oklch(0.6 0.22 25);
   --up-overlay-marker-fill: oklch(0.6 0.22 25 / 0.35);
-  /* The outline of avalanche zones at Extreme: the danger scale's red (#ED1C24). Zones' fills and other outlines come
-     from the avalanche.org API. */
-  --up-avy-extreme: oklch(0.603 0.235 27);
+  /* The avalanche danger scale (the NAC's COLORS.md: #50B848, #FFF200, #F7941E, #ED1C24, #231F20), and the NAC
+     map's zones with information but no rating (#CCCCCC, outlined #104EFB). Rated zones are outlined in black, and
+     Extreme in a thick --up-avy-4. */
+  --up-avy-1: oklch(0.697 0.179 142.2);
+  --up-avy-2: oklch(0.941 0.2 105.7);
+  --up-avy-3: oklch(0.754 0.165 62.7);
+  --up-avy-4: oklch(0.603 0.235 27);
+  --up-avy-5: oklch(0.244 0.006 0.6);
+  --up-avy-none: oklch(0.845 0 0);
+  --up-avy-none-line: oklch(0.519 0.261 263.9);
+  --up-avy-line: oklch(0 0 0);
 
   /* The brand mark (in About), which is navy in both themes (public/favicon.svg holds these as hex). */
   --up-mark-bg: oklch(0.2 0.055 266);

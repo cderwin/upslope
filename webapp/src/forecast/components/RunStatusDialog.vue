@@ -46,7 +46,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
 
 /** A link to the map showing `run` (`undefined` for the latest): this view of it on the map page, else the map. */
 function runLink(run: string | undefined): RouteLocationRaw {
-  const onMap = route.name === 'map' || route.name === 'map-layer'
+  const onMap = route.name === 'map'
   return onMap ? { query: { ...route.query, run } } : { name: 'map', query: { run } }
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChartSpline, MapPin } from '@lucide/vue'
-import type { AvalancheZone } from '@/avalanche/api'
+import type { AvalancheZone } from '@/avalanche/zone'
 import ZoneForecast from '@/avalanche/components/ZoneForecast.vue'
 import type { LngLat } from '@/forecast/types'
 import { formatLatLon } from '../units'
