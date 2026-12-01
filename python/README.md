@@ -26,7 +26,7 @@ source of truth for every model, what's archived from it and what the map shows 
 
 ```yaml
 defaults:                    # settings models take unless they set their own
-  region: [-127, 41.5, -113, 50]   # west, south, east, north: the area gridded models keep and draw
+  region: [-154, 35, -104, 64]     # west, south, east, north: the area gridded models keep and draw
   start_times: [0, 6, 12, 18]
   keep_runs: 8               # newest complete runs kept, archived and on the map
 
@@ -427,7 +427,7 @@ against the same times:
   interpolated linearly). `steps` shows which hours are the model's own.
 
 `scripts/benchmark_point_api.py` times `/fx/point` at six Cascade and Olympic
-points (production by default; `--base-url` for another server) and compares
+points and four across the wider domain (Taos, Rogers Pass, Hatcher Pass, Mount Spurr) (production by default; `--base-url` for another server) and compares
 each model's forecast with Open-Meteo's for the same model at the same
 elevation: `uv run scripts/benchmark_point_api.py` from `python/`.
 
