@@ -7,7 +7,7 @@ import { forecastStatus, refreshStatus } from '@/forecast/status'
 import SettingsDialog from '@/settings/SettingsDialog.vue'
 import { settingsDialog } from '@/settings/settings'
 
-/** How often the map's Model runs button refreshes its status dot. */
+/** How often the status dot on the map's menu button refreshes. */
 const STATUS_REFRESH_MS = 60_000
 let statusTimer: number | undefined
 

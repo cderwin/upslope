@@ -3,7 +3,7 @@ import { fetchStatus } from './api'
 import type { ForecastStatus } from './types'
 
 /**
- * The forecast status shared by the map's Model runs button, the Model runs dialog and the map: whoever fetches it
+ * The forecast status shared by the map's menu (its status dot), the Model runs dialog and the map: whoever fetches it
  * last (the app's refresh every minute, the dialog when it opens, the map when it loads) updates it for all.
  */
 

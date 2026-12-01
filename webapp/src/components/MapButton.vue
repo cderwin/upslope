@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * A round white button floating over the map, holding a Lucide icon: the map's tools and the ways to the rest of the
- * app. White in both themes, like the imagery it sits on. The `badge` slot puts a small dot on its corner.
+ * A round white button floating over the map, holding a Lucide icon: the ways to the rest of the app, along the top.
+ * White in both themes, like the imagery it sits on. The `badge` slot puts a small dot on its corner.
  */
 defineProps<{ label: string }>()
 defineEmits<{ click: [] }>()

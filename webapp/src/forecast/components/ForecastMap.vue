@@ -3,7 +3,6 @@ import { Map as MapIcon, Satellite } from '@lucide/vue'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import MapButton from '@/components/MapButton.vue'
 import { formatValue } from '@/forecast/frameValues'
 import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
@@ -424,10 +423,10 @@ watch(
 
 watch(() => settings.satellite, showBasemap)
 
-// The basemap button is Vue's (a MapButton, teleported in) inside a MapLibre control, so it stacks with the zoom
-// buttons in their corner.
+// The basemap button is Vue's (teleported in) inside a MapLibre control group, so it stacks with the zoom buttons in
+// their corner and looks like them.
 const basemapElement = document.createElement('div')
-basemapElement.className = 'maplibregl-ctrl basemap-control'
+basemapElement.className = 'maplibregl-ctrl maplibregl-ctrl-group'
 const basemapControl: maplibregl.IControl = {
   onAdd: () => basemapElement,
   onRemove: () => basemapElement.remove(),
@@ -446,13 +445,16 @@ const basemapControl: maplibregl.IControl = {
       {{ hover.text }}
     </div>
     <Teleport :to="basemapElement">
-      <MapButton
-        :label="settings.satellite ? 'Show the topo map' : 'Show satellite imagery'"
+      <button
+        type="button"
+        class="basemap-button"
+        :title="settings.satellite ? 'Show the topo map' : 'Show satellite imagery'"
+        :aria-label="settings.satellite ? 'Show the topo map' : 'Show satellite imagery'"
         @click="setSatellite(!settings.satellite)"
       >
-        <MapIcon v-if="settings.satellite" aria-hidden="true" />
-        <Satellite v-else aria-hidden="true" />
-      </MapButton>
+        <MapIcon v-if="settings.satellite" :size="18" aria-hidden="true" />
+        <Satellite v-else :size="18" aria-hidden="true" />
+      </button>
     </Teleport>
     <div v-if="menu" ref="menuElement" class="point-menu-popup dropdown-menu show shadow p-0" :style="menuStyle">
       <slot name="point-menu" :lng-lat="menu.lngLat" :value="menu.value" :close="closeMenu"></slot>
@@ -484,13 +486,12 @@ const basemapControl: maplibregl.IControl = {
   margin: 0;
 }
 
-/* MapLibre's zoom and compass buttons as a column of MapButtons (src/components/MapButton.vue): white circles. */
-.forecast-map :deep(.maplibregl-ctrl-bottom-right .maplibregl-ctrl) {
-  margin: 0 10px 8px 0;
-}
-
-.forecast-map :deep(.maplibregl-ctrl-bottom-right .maplibregl-ctrl-scale) {
-  margin-bottom: 10px;
+/* MapLibre sizes and colors its control buttons; the basemap button only centers its Lucide icon. */
+.basemap-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--up-overlay-label-ink);
 }
 
 /* Phones pinch to zoom, and the controls panel docks along the bottom, beside the buttons: no room for the scale. */
@@ -498,45 +499,6 @@ const basemapControl: maplibregl.IControl = {
   .forecast-map :deep(.maplibregl-ctrl-scale) {
     display: none;
   }
-}
-
-.forecast-map :deep(.maplibregl-ctrl-group) {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-.forecast-map :deep(.maplibregl-ctrl-group button) {
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 50%;
-  background-color: var(--up-overlay-label-bg);
-  box-shadow: 0 2px 8px var(--up-overlay-shadow);
-  transition: transform 0.15s ease;
-}
-
-.forecast-map :deep(.maplibregl-ctrl-group button + button) {
-  border-top: none;
-}
-
-/* MapLibre greys buttons in its controls on hover, the basemap button too */
-.forecast-map :deep(.maplibregl-ctrl button:not(:disabled):hover) {
-  background-color: var(--up-overlay-label-bg);
-  transform: translateY(-1px);
-}
-
-.forecast-map :deep(.maplibregl-ctrl-group button:focus:only-child),
-.forecast-map :deep(.maplibregl-ctrl-group button:focus:first-child),
-.forecast-map :deep(.maplibregl-ctrl-group button:focus:last-child) {
-  border-radius: 50%;
-}
-
-.forecast-map :deep(.maplibregl-ctrl-group button:focus-visible) {
-  box-shadow: 0 0 0 0.25rem var(--bs-focus-ring-color);
 }
 
 /* The marker is created outside Vue (maplibregl.Marker), so its style can't be scoped. */

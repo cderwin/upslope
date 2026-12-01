@@ -28,23 +28,21 @@ npm run typecheck
 The dropdowns drive the router, so the current selection is always reflected in
 the URL and can be shared.
 
-The map is the app: there's no navbar. Down its top-right corner, round white
+The map is the app: there's no navbar. Along its top-right edge, round white
 buttons (`src/components/MapButton.vue`, Lucide icons) open everything else over
 it:
 
 | Button | Opens |
 | --- | --- |
-| **Soundings** (balloon) | `SoundingsDialog`, at `?soundings=<station>` (a bare `?soundings`: the nearest station to Seattle) |
-| **About** (info) | `AboutDialog`, at `?about` |
-| **Model runs** (activity, with the status dot) | `RunStatusDialog` (below) |
-| **Settings** (gear) | `SettingsDialog` |
 | **Annotation** (pen) | The annotation page; shown only while an admin token is stored (the page still works by URL and asks for the token) |
+| **Soundings** (microscope) | `SoundingsDialog`, at `?soundings=<station>` (a bare `?soundings`: the nearest station to Seattle) |
+| **Menu** (with the status dot) | A dropdown: **Settings** (`SettingsDialog`), **About Upslope** (`AboutDialog`, at `?about`) and **Forecast status** (`RunStatusDialog`, below) |
 
 Dialogs at a URL parameter (`?point=`, `?soundings=`, `?about`;
 `src/router/useQueryDialog.ts`) can be linked to and reloaded, and Back closes
-them. The bottom-right corner holds the basemap button (satellite imagery or the
-topo map, remembered with the settings), MapLibre's zoom and compass buttons,
-restyled as the same white circles, and the scale bar.
+them. The bottom-right corner holds MapLibre's zoom and compass buttons, the
+basemap button above them in the same style (satellite imagery or the topo map,
+remembered with the settings), and the scale bar.
 
 **Settings** (`src/settings/`): log in or out (store or clear the token), pick
 the theme and units, set the playback speed, turn the map's 3D terrain on or off
@@ -71,7 +69,7 @@ Vite copies `public/` to the root of `dist/`, and `index.html` links all three.
 To change the mark, see "Brand mark" in [STYLE.md](STYLE.md): the component and
 the SVG share their shapes, and the ICO and PNG are rendered from the SVG.
 
-The dot on the **Model runs** button (green when every model synced, blue while the sync is
+The dot on the menu button and its **Forecast status** entry (green when every model synced, blue while the sync is
 checking, amber if it's overdue or skipped a model, red if a model failed, from
 `/fx/status` refreshed every minute, `src/forecast/status.ts`) opens
 `RunStatusDialog`: when the sync last checked, then a collapsible
@@ -161,8 +159,8 @@ time (UTC) is in the model picker, and a run other than the latest gets a badge.
 The button in the panel's top-left corner collapses it to the valid time and
 playback buttons (remembered with the other settings), and the ⋮ beside the
 variable picker holds extra actions, shown only when there are any. On phones
-the panel docks at the bottom, beside the map's buttons, and the scale bar is
-hidden.
+the panel docks at the bottom, beside the zoom buttons, the legend goes under
+the buttons along the top, and the scale bar is hidden.
 
 Layers with a `legend` in their manifest (colors chosen by the sync, not an
 upstream image) show it bottom left (top left on phones), with the model's

@@ -229,14 +229,14 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
   margin-inline: calc(-1 * var(--bs-card-spacer-x));
 }
 
-/* On phones, dock at the bottom, above the map's attribution and clear of its buttons down the right edge. */
+/* On phones, dock at the bottom, above the map's attribution and beside its zoom buttons. */
 @media (max-width: 575.98px) {
   .map-controls,
   .map-controls.collapsed {
     top: auto;
     bottom: 36px;
     width: auto;
-    right: 60px;
+    right: 50px;
     max-width: none;
   }
 }

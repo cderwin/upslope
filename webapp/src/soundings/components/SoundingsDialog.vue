@@ -112,7 +112,7 @@ const validLabel = computed(() => {
           <h5 id="soundings-title" class="modal-title">Soundings</h5>
           <button type="button" class="btn-close" aria-label="Close" @click="open = false"></button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body px-sm-4 px-lg-5">
           <div v-if="stationsError" class="alert alert-danger">{{ stationsError }}</div>
           <template v-else>
             <StationPicker v-model="selected" class="mb-3" :stations="stations" :disabled="!stations.length" />

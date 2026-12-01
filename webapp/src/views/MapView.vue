@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, Balloon, Info, PenTool, Settings } from '@lucide/vue'
+import { Activity, Info, Menu, Microscope, PenTool, Settings } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MapButton from '@/components/MapButton.vue'
@@ -403,19 +403,45 @@ onBeforeUnmount(() => {
     <div v-else class="d-flex h-100 align-items-center justify-content-center text-body-secondary">
       Loading forecast…
     </div>
-    <!-- The rest of the app, as round buttons down the top-right corner -->
+    <!-- The rest of the app, as round buttons along the top-right edge; the menu holds the less used ones -->
     <nav class="map-buttons" aria-label="Upslope">
-      <MapButton label="Soundings" @click="soundings.show()"><Balloon aria-hidden="true" /></MapButton>
-      <MapButton label="About Upslope" @click="about.show()"><Info aria-hidden="true" /></MapButton>
-      <MapButton :label="`Model runs: ${statusLabel}`" @click="openRunStatus">
-        <Activity aria-hidden="true" />
-        <template #badge><span class="status-dot" :class="`bg-${statusTone}`"></span></template>
-      </MapButton>
-      <MapButton label="Settings" @click="openSettings"><Settings aria-hidden="true" /></MapButton>
       <!-- Only admins (a stored token) can use the annotation tool. -->
       <MapButton v-if="adminToken.token" label="Annotation" @click="router.push({ name: 'annotation' })">
         <PenTool aria-hidden="true" />
       </MapButton>
+      <MapButton label="Soundings" @click="soundings.show()"><Microscope aria-hidden="true" /></MapButton>
+      <div class="dropdown">
+        <MapButton :label="`Menu · ${statusLabel}`" data-bs-toggle="dropdown" aria-expanded="false">
+          <Menu aria-hidden="true" />
+          <template #badge><span class="status-dot ringed" :class="`bg-${statusTone}`"></span></template>
+        </MapButton>
+        <ul class="dropdown-menu dropdown-menu-end shadow">
+          <li>
+            <button type="button" class="dropdown-item d-flex align-items-center gap-2" @click="openSettings">
+              <Settings :size="16" aria-hidden="true" />
+              Settings
+            </button>
+          </li>
+          <li>
+            <button type="button" class="dropdown-item d-flex align-items-center gap-2" @click="about.show()">
+              <Info :size="16" aria-hidden="true" />
+              About Upslope
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              class="dropdown-item d-flex align-items-center gap-2"
+              :title="statusLabel"
+              @click="openRunStatus"
+            >
+              <Activity :size="16" aria-hidden="true" />
+              Forecast status
+              <span class="status-dot ms-auto" :class="`bg-${statusTone}`" aria-hidden="true"></span>
+            </button>
+          </li>
+        </ul>
+      </div>
     </nav>
     <PointForecastDialog v-if="dialogPoint" v-model:open="forecastOpen" :point="dialogPoint" />
     <SoundingsDialog
@@ -442,11 +468,12 @@ onBeforeUnmount(() => {
   z-index: 2;
 }
 
-/* On phones the banner spans the top, short of the buttons in the top-right corner. */
+/* On phones the banner sits under the buttons along the top. */
 @media (max-width: 575.98px) {
   .run-banner {
+    top: 58px;
     left: 10px;
-    right: 60px;
+    right: 10px;
     transform: none;
   }
 }
@@ -457,16 +484,19 @@ onBeforeUnmount(() => {
   right: 10px;
   z-index: 2;
   display: flex;
-  flex-direction: column;
   gap: 8px;
 }
 
-/* The status dot on the Model runs button, ringed so it reads on the white circle. */
+/* The forecast status: on the menu button (summing it up) and beside its entry in the menu. */
 .status-dot {
   display: inline-block;
   width: 0.625rem;
   height: 0.625rem;
   border-radius: 50%;
+}
+
+/* ringed, so it reads on the white circle */
+.status-dot.ringed {
   box-shadow: 0 0 0 2px var(--up-overlay-label-bg);
 }
 </style>

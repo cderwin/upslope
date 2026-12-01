@@ -22,7 +22,7 @@ useBootstrapModal(element, open, () => (open.value = false))
           </h5>
           <button type="button" class="btn-close" aria-label="Close" @click="open = false"></button>
         </div>
-        <div class="modal-body">
+        <div class="modal-body px-sm-4 px-lg-5">
           <p class="lead">
             In the Pacific Northwest, the best snow often falls after the storm. As a cold front clears, moist ocean air
             keeps driving into the Cascades and is forced upslope, cooling and squeezing out bands of fresh snow. These
