@@ -110,7 +110,9 @@ else the first model that has it; `/map` with no model opens on the same
 default. Switching models keeps the valid time, not the forecast hour, since
 models' runs start at different times. Switching models or variables also keeps
 the map where it is; it zooms to the new layer's domain only when that doesn't
-cover the center of the view. `/map/<model>/<variable>` URLs are
+cover the center of the view. A first visit opens on the Pacific Northwest; later
+ones open where the viewer last looked (kept with the settings in localStorage).
+`/map/<model>/<variable>` URLs are
 unchanged. By default each model's latest run is shown. `?run=2026-10-29T00Z`
 shows that run instead (any run kept in storage, two days by default), with a
 banner linking back to the latest; an unknown run lists the available ones.
@@ -138,7 +140,9 @@ Settings), skipping frames whose tiles aren't fetched yet. Space
 plays/pauses, ←/→ step, and [ / ] lower and raise the overlay's opacity in 10%
 steps (also the −/+ buttons; it's not a slider, so it isn't mistaken for the
 timeline). The controls show each frame's valid time (the layer's `initialized`
-time plus the frame's hour) in Pacific time, with the offset alongside; the run
+time plus the frame's hour) in the viewer's own time zone, named in the label
+(`src/time.ts`: the forecast area spans Pacific, Mountain and Alaska time), with
+the offset alongside; the run
 time (UTC) is in the model picker, and a run other than the latest gets a badge.
 The button in the panel's top-left corner collapses it to the valid time and
 playback buttons (remembered with the other settings), and the ⋮ beside the
@@ -159,10 +163,12 @@ menu, appears only to admins and for layers with an annotation maptype (UW WRF).
 
 A click (or tap) on the map drops a pin and opens a small menu for that point:
 its coordinates, the layer's value there, and **Point forecast**. The menu closes
-with Esc, a click elsewhere, or by moving the map. **Point forecast** adds
+with Esc, a click elsewhere, or by moving the map. Outside the area point
+forecasts cover (`domain` in `/fx/status`) the item is disabled. **Point forecast** adds
 `?point=lat,lon` to the URL (so the forecast can be shared, and Back closes it)
 and opens a dialog with every archived model's forecast at the point, from
-`/fx/point` (see `python/README.md`). Its header shows the point's elevation from
+`/fx/point` (see `python/README.md`), its times in the viewer's time zone (which
+the dialog names). Its header shows the point's elevation from
 the server's elevation model; typing another refetches with `elevation=`, since
 temperatures are adjusted to it.
 

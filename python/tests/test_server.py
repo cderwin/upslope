@@ -105,6 +105,7 @@ def test_status_lists_latest_and_retained_runs(client: TestClient) -> None:
         # only the layers some model shows
         "variables": [{"id": "surface-temp", "name": "Surface temperature", "group": "Temperature"}],
         "default_model": "uwwrf_12km",
+        "domain": None,  # no gridded models: no point forecasts
         "data_url": DATA_URL,
         "sync": None,
         "sync_overdue": False,

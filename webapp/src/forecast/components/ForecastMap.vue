@@ -5,6 +5,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatValue } from '@/forecast/frameValues'
 import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
+import { setMapView, settings } from '@/settings/settings'
 import { token } from '@/theme/charts'
 
 const props = defineProps<{
@@ -39,6 +40,12 @@ const STYLE_URL = 'https://api.maptiler.com/maps/hybrid/style.json'
 const DEM_URL = 'https://api.maptiler.com/tiles/terrain-rgb-v2/tiles.json'
 const DEM_SOURCE_ID = 'terrain-dem'
 const TERRAIN_EXAGGERATION = 1.5
+// The view a first visit opens on: the Pacific Northwest, where most viewers ski. Later visits open where the viewer
+// last looked (settings.mapView).
+const DEFAULT_VIEW: [[number, number], [number, number]] = [
+  [-125.5, 44.5],
+  [-116.5, 49.5],
+]
 
 const container = ref<HTMLDivElement | null>(null)
 let map: maplibregl.Map | undefined
@@ -305,14 +312,20 @@ onMounted(() => {
     container: container.value!,
     // MapLibre's default projection is flat Web Mercator, which the frames are registered in.
     style: `${STYLE_URL}?key=${props.mapKey}`,
-    bounds: bounds(props.layer),
-    fitBoundsOptions: { padding: 40 },
+    ...(settings.mapView
+      ? { center: [...settings.mapView.center] as [number, number], zoom: settings.mapView.zoom }
+      : { bounds: DEFAULT_VIEW, fitBoundsOptions: { padding: 40 } }),
   })
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right')
   map.addControl(new maplibregl.ScaleControl(), 'bottom-right')
   map.on('style.load', addForecastLayer)
   map.on('idle', prefetchWhenIdle)
-  map.on('moveend', () => (prefetchPending = true))
+  map.on('moveend', () => {
+    prefetchPending = true
+    if (!map) return
+    const { lng, lat } = map.getCenter()
+    setMapView({ center: [lng, lat], zoom: map.getZoom() })
+  })
   map.on('error', (event) => console.error('[ForecastMap]', event.error))
   map.on('mousemove', onPointer)
   map.on('click', onClick)

@@ -11,6 +11,7 @@ import { nights } from '../sun'
 import type { ElevationSource, ModelInfo, PointForecast } from '../types'
 import { displayUnit, formatHeight, formatHeightChange, formatLatLon, heightToMetres } from '../units'
 import ForecastChart from './ForecastChart.vue'
+import { zoneName } from '@/time'
 import PointForecastControls from './PointForecastControls.vue'
 
 /** Every archived model's forecast at a point (`/fx/point`). Opened from the map's point menu, or `?point=`. */
@@ -266,7 +267,7 @@ function adjustment(info: ModelInfo): string {
               </section>
             </div>
             <p class="form-text mb-0">
-              Times are Pacific. Shading marks night; the vertical line is now. Hover a chart to read every model's
+              Times are in your time zone ({{ zoneName() }}). Shading marks night; the vertical line is now. Hover a chart to read every model's
               value at that hour.
             </p>
 

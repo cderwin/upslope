@@ -79,6 +79,7 @@ class ForecastStatus:
         models: Status of each map model, in config order.
         variables: Every layer a map model shows (`{id, name, group}`), in display order.
         default_model: Model to show when the viewer hasn't picked one, or theirs lacks a layer.
+        domain: (west, south, east, north) of the area point forecasts cover, in degrees; None without gridded models.
         data_url: Base URL of the forecast files (`forecasts/` in the public bucket): a run's manifest is at
             `<data_url>/<model>/<run path>/manifest.json`, and its frames' paths are relative to the run's folder.
         sync: The sync's last written status (`status.json`): whether its last check failed, each model's outcome
@@ -89,6 +90,7 @@ class ForecastStatus:
     models: list[ModelStatus]
     variables: list[VariableStatus]
     default_model: str | None
+    domain: tuple[float, float, float, float] | None
     data_url: str
     sync: SyncStatus | None = None
     sync_overdue: bool = False
@@ -209,7 +211,7 @@ class StatusCache:
         variables = [VariableStatus(layer.id, layer.name, layer.group) for layer in config.layers if layer.id in shown]
         sync = self._sync
         overdue = sync is not None and self._now() > sync.overdue_after
-        return ForecastStatus(models, variables, config.default_model, self._data_url, sync, overdue)
+        return ForecastStatus(models, variables, config.default_model, config.domain, self._data_url, sync, overdue)
 
 
 class ForecastController(Controller):

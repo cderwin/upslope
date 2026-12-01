@@ -111,8 +111,11 @@ def oklch_ramp(
 
 
 # Upslope's map ramps (the design palette; see webapp/STYLE.md), shared by both themes since they sit on imagery.
-# Surface temperature, °F: a continuous ramp, freezing at the yellow.
+# Surface temperature, °F: a continuous ramp, freezing at the yellow. Below the design's -20 it carries on darkening
+# through violet to -40, for the interior and northern Rockies' cold snaps.
 TEMPERATURE_RAMP_F = (
+    (-40, (0.26, 0.1, 318)),
+    (-30, (0.32, 0.12, 308)),
     (-20, (0.38, 0.14, 300)),
     (-10, (0.5, 0.16, 265)),
     (0, (0.65, 0.13, 230)),
@@ -135,6 +138,11 @@ SNOW_BINS_IN = (
     (24, (0.52, 0.2, 350)),
     (36, (0.42, 0.18, 5)),
     (48, (0.3, 0.12, 15)),
+)
+# Snow depth, inches: the snowfall bins' colors over a deeper range, since snowpacks in the Coast Mountains, the
+# Chugach and the Alaska Range run to 120 inches and more.
+SNOW_DEPTH_BINS_IN = tuple(
+    (depth, color) for depth, (_, color) in zip((1, 6, 12, 24, 36, 48, 72, 96, 120), SNOW_BINS_IN, strict=True)
 )
 
 
@@ -165,12 +173,20 @@ SCALES: dict[str, Scale] = {
         decimals=1,
         transparent_below=True,
     ),
+    "snow_depth_in": Scale(
+        "in",
+        tuple((value, oklch(*color)) for value, color in SNOW_DEPTH_BINS_IN),
+        decimals=1,
+        transparent_below=True,
+    ),
     "height_ft": Scale(
         "ft",
         (
             (0, "#440154"), (1000, "#482173"), (2000, "#433e85"), (3000, "#38588c"), (4000, "#2d708e"),
             (5000, "#25858e"), (6000, "#1e9b8a"), (7000, "#2ab07f"), (8000, "#52c569"), (9000, "#86d549"),
             (10000, "#c2df23"), (12000, "#fde725"),
+            # past viridis' end, paler yellows for the Southwest's summer freezing levels
+            (14000, "#fef0a0"), (16000, "#fff8d8"),
         ),
     ),
     "cloud_pct": Scale(

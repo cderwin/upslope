@@ -26,9 +26,15 @@ def test_scale_colors_values() -> None:
 def test_ramp_scales_match_the_design_palette_and_draw_continuous_legends() -> None:
     assert oklch(0.38, 0.14, 300) == "#4f2980" and oklch(0.88, 0.15, 105) == "#e6dd5a"  # the design's hex fallbacks
     temperature = SCALES["temperature_f"]
-    assert temperature.stops[0] == (-20, "#4f2980") and temperature.stops[-1] == (70, "#cb234a")
-    assert dict(temperature.stops)[32] == "#e6dd5a" and len(temperature.stops) == 46  # every 2 °F
+    assert dict(temperature.stops)[-20] == "#4f2980" and temperature.stops[-1] == (70, "#cb234a")
+    assert temperature.stops[0][0] == -40  # past the design's -20, for the coldest snaps
+    assert dict(temperature.stops)[32] == "#e6dd5a" and len(temperature.stops) == 56  # every 2 °F
     legend = temperature.legend()
-    assert legend.continuous and legend.ticks == [-20, -10, 0, 10, 20, 32, 50, 60, 70]
+    assert legend.continuous and legend.ticks == [-40, -30, -20, -10, 0, 10, 20, 32, 50, 60, 70]
     snow = SCALES["snow_in"].legend()
     assert not snow.continuous and snow.ticks is None and [stop.value for stop in snow.stops][-1] == 48
+    # snow depth: the same colors over a deeper range
+    depth = SCALES["snow_depth_in"]
+    assert [color for _, color in depth.stops] == [color for _, color in SCALES["snow_in"].stops]
+    assert depth.stops[-1][0] == 120
+    assert SCALES["height_ft"].stops[-1][0] == 16000

@@ -124,7 +124,7 @@ layers:
   accumulated-snowfall:
     {name: Accumulated snowfall, group: Snow, from: snowfall, derive: accumulated, scale: snow_in, values: {step: 0.01, min: 0, max: 600}}
   snow-depth:
-    {name: Snow depth, group: Snow, from: snow_depth, scale: snow_in, values: {step: 0.01, min: 0, max: 600}}
+    {name: Snow depth, group: Snow, from: snow_depth, scale: snow_depth_in, values: {step: 0.01, min: 0, max: 600}}
   freezing-level:
     {name: Freezing level, group: Freezing level, from: freezing_level, scale: height_ft, values: {step: 1, min: 0, max: 30000}}
   cloud-cover:

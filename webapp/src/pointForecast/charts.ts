@@ -71,11 +71,11 @@ export interface ChartContext {
   chrome: ChartChrome
 }
 
-const AXIS_TIME = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric' })
-const AXIS_DAY = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', day: 'numeric' })
-const AXIS_HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' })
+const AXIS_TIME = new Intl.DateTimeFormat('en-US', { hour: 'numeric' })
+const AXIS_DAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric' })
+const AXIS_HOUR = new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23' })
+// In the viewer's time zone (src/time.ts), as ECharts places its ticks; the tooltip names the zone
 const TOOLTIP_TIME = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Los_Angeles',
   weekday: 'short',
   month: 'short',
   day: 'numeric',
@@ -83,7 +83,7 @@ const TOOLTIP_TIME = new Intl.DateTimeFormat('en-US', {
   timeZoneName: 'short',
 })
 
-/** Axis labels in Pacific time, like the rest of the app: the day at midnight, else the hour (`Thu 27`, `6 AM`). */
+/** Axis labels in the viewer's time zone, like the rest of the app: the day at midnight, else the hour (`Thu 27`, `6 AM`). */
 function timeLabel(value: number): string {
   const date = new Date(value)
   return Number(AXIS_HOUR.format(date)) === 0 ? AXIS_DAY.format(date) : AXIS_TIME.format(date)
