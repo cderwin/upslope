@@ -57,8 +57,10 @@ export interface Variable {
   /** The id of every layer showing it, e.g. `freezing-level`. */
   id: string
   name: string
-  /** Heading it's listed under, e.g. `Snow`. */
+  /** Its group: a button on the map's layer rail, e.g. `Snow`. */
   group: string | null
+  /** Its label among its group's layers, e.g. `Depth`. */
+  short: string
 }
 
 /** `GET <base>/status` (python `ForecastStatus`). */

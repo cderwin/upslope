@@ -3,12 +3,26 @@
  * A round white button floating over the map, holding a Lucide icon: the ways to the rest of the app, along the top.
  * White in both themes, like the imagery it sits on. The `badge` slot puts a small dot on its corner.
  */
-defineProps<{ label: string }>()
+defineProps<{
+  label: string
+  /** Pressed (a toggle that's on, or the layer rail's group being shown): filled with the accent. */
+  active?: boolean
+  disabled?: boolean
+}>()
 defineEmits<{ click: [] }>()
 </script>
 
 <template>
-  <button type="button" class="map-button" :title="label" :aria-label="label" @click="$emit('click')">
+  <button
+    type="button"
+    class="map-button"
+    :class="{ active }"
+    :title="label"
+    :aria-label="label"
+    :aria-pressed="active === undefined ? undefined : active"
+    :disabled="disabled"
+    @click="$emit('click')"
+  >
     <slot />
     <span v-if="$slots.badge" class="map-button-badge"><slot name="badge" /></span>
   </button>
@@ -38,8 +52,18 @@ defineEmits<{ click: [] }>()
   height: 20px;
 }
 
-.map-button:hover {
+.map-button:hover:not(:disabled) {
   transform: translateY(-1px);
+}
+
+.map-button.active {
+  background: var(--up-accent);
+  color: var(--up-on-accent);
+}
+
+.map-button:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .map-button:focus-visible {

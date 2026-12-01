@@ -2,25 +2,29 @@
 import { EllipsisVertical, Maximize2, Minimize2, Minus, Plus } from '@lucide/vue'
 import { computed } from 'vue'
 import { runLabel as formatRun } from '@/forecast/api'
-import type { ModelChoice, Selection, VariableGroup } from '@/forecast/selection'
+import type { ModelChoice, Selection } from '@/forecast/selection'
 import type { ForecastLayer } from '@/forecast/types'
 import PlaybackButtons from './PlaybackButtons.vue'
+import TimeSlider from './TimeSlider.vue'
 import { setControlsCollapsed, settings } from '@/settings/settings'
 import { TIME_ZONE } from '@/time'
 
+/**
+ * The map's panel: playback, the valid time and the timeline on top (the same collapsed or not), then the model
+ * and opacity. The layer itself is picked on the layer rail.
+ */
 const props = defineProps<{
-  variables: VariableGroup[]
   models: ModelChoice[]
   selection: Selection
   layer: ForecastLayer
   hours: number[]
-  loadProgress: number
+  /** Whether each frame's tiles have loaded. */
+  loaded: boolean[]
   /** 0–1 */
   opacity: number
 }>()
 
 const emit = defineEmits<{
-  selectVariable: [id: string]
   selectModel: [id: string]
   /** Move along the timeline by this many frames. */
   step: [delta: number]
@@ -59,56 +63,53 @@ const validLabel = computed(() => {
   return validFormat.format(new Date(start + hour * 3_600_000))
 })
 
-/** `41 frames` */
-const framesLabel = computed(() => `${props.hours.length} frames`)
+const toggleLabel = computed(() => (settings.controlsCollapsed ? 'Show the controls' : 'Hide the controls'))
 </script>
 
 <template>
   <div class="map-controls card shadow-sm" :class="{ collapsed: settings.controlsCollapsed }">
     <div class="card-body vstack gap-2">
-      <!-- Collapsed: just where playback is, and the way back. -->
-      <div v-if="settings.controlsCollapsed" class="d-flex align-items-center gap-2">
+      <!-- The top row and the timeline are the same collapsed or not, so neither moves when the panel toggles. -->
+      <div class="d-flex align-items-center gap-2">
         <button
           type="button"
           class="btn btn-sm btn-link text-body-secondary border icon-button corner-button"
-          title="Show the controls"
-          aria-label="Show the controls"
-          @click="setControlsCollapsed(false)"
+          :title="toggleLabel"
+          :aria-label="toggleLabel"
+          @click="setControlsCollapsed(!settings.controlsCollapsed)"
         >
-          <Maximize2 :size="14" aria-hidden="true" />
+          <component :is="settings.controlsCollapsed ? Maximize2 : Minimize2" :size="14" aria-hidden="true" />
         </button>
         <PlaybackButtons v-model:playing="playing" @step="(delta) => emit('step', delta)" />
-        <span class="small min-width-0">
+        <span class="small min-width-0 lh-sm">
           <span class="fw-semibold" :title="`Times are in your time zone (${TIME_ZONE})`">{{ validLabel }}</span>
           <span v-if="offsetLabel" class="text-body-secondary tnum text-nowrap ms-1">{{ offsetLabel }}</span>
+          <!-- The run is in the model picker's label; only a run other than the latest needs calling out. -->
+          <span v-if="!layer.latest" class="badge text-bg-warning ms-1">not the latest</span>
         </span>
       </div>
 
-      <template v-else>
+      <!-- Collapsed, it's the panel's bottom edge. -->
+      <TimeSlider
+        v-model:index="index"
+        class="full-bleed"
+        :class="{ 'bottom-edge': settings.controlsCollapsed }"
+        :hours="hours"
+        :initialized="layer.initialized"
+        :loaded="loaded"
+      />
+
+      <template v-if="!settings.controlsCollapsed">
         <div class="d-flex align-items-center gap-1">
-          <button
-            type="button"
-            class="btn btn-sm btn-link text-body-secondary border icon-button corner-button"
-            title="Hide the controls"
-            aria-label="Hide the controls"
-            @click="setControlsCollapsed(true)"
-          >
-            <Minimize2 :size="14" aria-hidden="true" />
-          </button>
           <select
             class="form-select form-select-sm min-width-0"
-            aria-label="Variable"
-            :value="selection.variable"
-            @change="emit('selectVariable', ($event.target as HTMLSelectElement).value)"
+            aria-label="Model"
+            :value="selection.model"
+            @change="emit('selectModel', ($event.target as HTMLSelectElement).value)"
           >
-            <template v-for="group in variables" :key="group.name ?? ''">
-              <optgroup v-if="group.name" :label="group.name">
-                <option v-for="v in group.variables" :key="v.id" :value="v.id" :disabled="v.disabled">{{ v.name }}</option>
-              </optgroup>
-              <template v-else>
-                <option v-for="v in group.variables" :key="v.id" :value="v.id" :disabled="v.disabled">{{ v.name }}</option>
-              </template>
-            </template>
+            <option v-for="model in models" :key="model.id" :value="model.id" :disabled="model.disabled">
+              {{ modelLabel(model) }}
+            </option>
           </select>
           <div v-if="$slots.menu" class="dropdown">
             <button
@@ -126,16 +127,6 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
             </ul>
           </div>
         </div>
-        <select
-          class="form-select form-select-sm"
-          aria-label="Model"
-          :value="selection.model"
-          @change="emit('selectModel', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="model in models" :key="model.id" :value="model.id" :disabled="model.disabled">
-            {{ modelLabel(model) }}
-          </option>
-        </select>
 
         <!-- Buttons, not a slider, so it can't be mistaken for the timeline. -->
         <div class="d-flex align-items-center gap-1 small">
@@ -163,48 +154,14 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
           </button>
         </div>
 
-        <hr class="my-0 full-bleed" />
-
-        <!-- The run is in the model picker's label; only a run other than the latest needs calling out. -->
-        <div class="small d-flex flex-wrap align-items-center column-gap-1">
-          <span class="fw-semibold" :title="`Times are in your time zone (${TIME_ZONE})`">{{ validLabel }}</span>
-          <span v-if="offsetLabel" class="text-body-secondary tnum">{{ offsetLabel }}</span>
-          <span v-if="!layer.latest" class="badge text-bg-warning">not the latest</span>
-        </div>
-        <div class="d-flex align-items-center gap-2">
-          <PlaybackButtons v-model:playing="playing" @step="(delta) => emit('step', delta)" />
-          <input
-            v-model.number="index"
-            class="form-range min-width-0"
-            type="range"
-            aria-label="Forecast hour"
-            :title="framesLabel"
-            min="0"
-            :max="Math.max(hours.length - 1, 0)"
-            step="1"
-          />
-        </div>
+        <slot />
       </template>
-
-      <slot />
-
-      <div
-        v-if="loadProgress < 1"
-        class="progress"
-        role="progressbar"
-        aria-label="Loading frames"
-        :aria-valuenow="Math.round(loadProgress * 100)"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        style="height: 4px"
-      >
-        <div class="progress-bar" :style="{ width: `${loadProgress * 100}%` }"></div>
-      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* The same width collapsed or not, so the top row and the timeline stay put. */
 .map-controls {
   position: absolute;
   top: 10px;
@@ -213,31 +170,28 @@ const framesLabel = computed(() => `${props.hours.length} frames`)
   width: min(320px, calc(100% - 20px));
 }
 
-/* Collapsed, the panel is one row: as wide as that row. */
-.map-controls.collapsed {
-  width: auto;
-  max-width: calc(100% - 20px);
-}
-
-/* Flex items default to their content's width; let selects and the slider shrink in a narrow panel. */
+/* Flex items default to their content's width; let the select shrink in a narrow panel. */
 .min-width-0 {
   min-width: 0;
 }
 
-/* Divider from edge to edge of the card, through the body's padding. */
+/* Edge to edge of the card, through the body's padding. */
 .full-bleed {
   margin-inline: calc(-1 * var(--bs-card-spacer-x));
 }
 
+/* Collapsed, the timeline sits on the card's bottom edge. */
+.bottom-edge {
+  margin-bottom: calc(-1 * var(--bs-card-spacer-y) + 2px);
+}
+
 /* On phones, dock at the bottom, above the map's attribution and beside its zoom buttons. */
 @media (max-width: 575.98px) {
-  .map-controls,
-  .map-controls.collapsed {
+  .map-controls {
     top: auto;
     bottom: 36px;
     width: auto;
     right: 50px;
-    max-width: none;
   }
 }
 

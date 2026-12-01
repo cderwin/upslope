@@ -25,7 +25,7 @@ npm run typecheck
 | `/about`                          | `about`            | Redirects to `/map?about`                      |
 | anything else                     | `not-found`        | 404                                           |
 
-The dropdowns drive the router, so the current selection is always reflected in
+The layer rail and the model picker drive the router, so the current selection is always reflected in
 the URL and can be shared.
 
 The map is the app: there's no navbar. Along its top-right edge, round white
@@ -111,10 +111,20 @@ VITE_MAPTILER_KEY=...
 The page fetches `<base>/status`, which lists the variables (layer ids shared
 across models, from the server's config) and each model's layers, then the
 selected model's run manifest (`<data_url>/<model>/<run>/manifest.json`), and
-the other models' in the background so switching is instant. The controls pick
-a **Variable** (under its group heading) and then a **Model** among those that
-have it, each labeled with its run; ones with no frames in the run shown are
-disabled. Switching to a variable the current model lacks switches to the
+the other models' in the background so switching is instant.
+
+The **layer rail** (`LayerRail.vue`) down the map's left edge picks the variable:
+a round button per group (the config's `group`: Temperature, Wind,
+Precipitation, Snow, Clouds), the group shown filled with the accent and its
+layer's `short` label in a pill beside it. Hovering a group's button (or
+tabbing to it) opens a tray of its layers' pills; clicking the button shows the
+layer last shown from that group (remembered with the settings). On touch, with
+no hover, tapping a group shows it and opens its tray, and tapping the shown
+group or its pill toggles the tray. Keys 1–5 pick a group, and pressing the
+shown group's key again steps through its layers. Groups and layers no model
+can show are disabled. The panel's **Model** picker then picks among the models
+that have the variable, each labeled with its run; ones with no frames in the
+run shown are disabled. Switching to a variable the current model lacks switches to the
 viewer's default model (set in Settings), else the config's `default_model`,
 else the first model that has it; `/map` with no model opens on the same
 default. Switching models keeps the valid time, not the forecast hour, since
@@ -145,20 +155,25 @@ Tiles are read a tile at a time with range requests, through one byte cache that
 MapLibre and the prefetcher share. Once the frame shown has drawn (and again
 after the map moves), the tiles in view are prefetched for every frame of the
 layer, in playback order from the current one and a few at a time, so the next
-frames arrive first; the progress bar under the controls follows it. Playback
+frames arrive first; the panel's timeline shades the frames that have arrived. Playback
 keeps the frame shown and the next two as map layers, flipping which one is
 visible, and advances one frame every 2 s by default (0.25–4 s, set in
 Settings), skipping frames whose tiles aren't fetched yet. Space
 plays/pauses, ←/→ step, and [ / ] lower and raise the overlay's opacity in 10%
 steps (also the −/+ buttons; it's not a slider, so it isn't mistaken for the
-timeline). The controls show each frame's valid time (the layer's `initialized`
+timeline). The panel's top row shows each frame's valid time (the layer's `initialized`
 time plus the frame's hour) in the viewer's own time zone, named in the label
 (`src/time.ts`: the forecast area spans Pacific, Mountain and Alaska time), with
 the offset alongside; the run
 time (UTC) is in the model picker, and a run other than the latest gets a badge.
-The button in the panel's top-left corner collapses it to the valid time and
-playback buttons (remembered with the other settings), and the ⋮ beside the
-variable picker holds extra actions, shown only when there are any. On phones
+Under it, the **timeline** (`TimeSlider.vue`) is a thin bar spanning the run, by
+time rather than frame number, with a tick at each local midnight, a line at
+now, the loaded frames shaded and the time under the pointer on hover; click,
+drag or arrow keys pick a frame. The model picker and opacity follow. The button
+in the panel's top-left corner collapses it to the top row and the timeline,
+which then runs along its bottom edge (remembered with the other settings);
+neither moves when the panel toggles. The ⋮ beside the model picker holds extra
+actions, shown only when there are any. On phones
 the panel docks at the bottom, beside the zoom buttons, the legend goes under
 the buttons along the top, and the scale bar is hidden.
 
@@ -261,7 +276,7 @@ src/forecast/
   api.ts                       Forecast API (VITE_FORECAST_BASE_URL), ?run= parsing
   selection.ts                 Which variable and model to show; the pickers' options
   usePlayback.ts               Frame selection, playback, preloading
-  components/                  ForecastMap (MapLibre), MapControls, PlaybackButtons, RunStatusDialog
+  components/                  ForecastMap (MapLibre), LayerRail, MapControls, TimeSlider, PlaybackButtons, RunStatusDialog
 src/admin/
   token.ts                     Admin token (localStorage) and prompt state
   api.ts                       Authenticated requests; 401/403/412 handling
