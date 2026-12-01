@@ -68,6 +68,26 @@ useBootstrapModal(element, open, () => (open.value = false))
               <a href="#" @click.prevent="emit('soundings')">soundings</a> view.
             </dd>
 
+            <dt><a href="https://avalanche.org/" target="_blank" rel="noopener">National Avalanche Center</a></dt>
+            <dd>
+              Publishes every US avalanche center's forecast zones and danger ratings, and the North American Public
+              Avalanche Danger Scale's icons, shown on the avalanche layer.
+            </dd>
+
+            <dt><a href="https://avalanche.ca/" target="_blank" rel="noopener">Avalanche Canada</a></dt>
+            <dd>
+              Publishes the Canadian forecast regions and danger ratings (its own, Parks Canada's, Kananaskis' and
+              Avalanche Québec's) on the avalanche layer.
+            </dd>
+
+            <dt>
+              <a href="https://thenounproject.com/icon/avalanche-63117/" target="_blank" rel="noopener">Universal Icons</a>
+            </dt>
+            <dd>
+              The avalanche layer's icon, “Avalanche”, from the Noun Project, under
+              <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>.
+            </dd>
+
             <dt><a href="https://nwac.us/" target="_blank" rel="noopener">Northwest Avalanche Center (NWAC)</a></dt>
             <dd>
               Avalanche forecasting and mountain weather for the Cascades and Olympics, and an inspiration for this project.
@@ -77,7 +97,8 @@ useBootstrapModal(element, open, () => (open.value = false))
 
           <p class="small text-body-secondary mt-4 mb-0">
             Upslope is an independent project and is not affiliated with or endorsed by the University of Washington,
-            dynamical.org, the Iowa Environmental Mesonet or NWAC. Forecasts are model output and can be wrong.
+            dynamical.org, the Iowa Environmental Mesonet, the National Avalanche Center, Avalanche Canada or NWAC.
+            Forecasts are model output and can be wrong.
           </p>
         </div>
       </div>

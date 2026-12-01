@@ -11,9 +11,12 @@ import { TIME_ZONE } from '@/time'
 
 /**
  * The map's panel: playback, the valid time and the timeline on top (the same collapsed or not), then the model
- * and opacity. The layer itself is picked on the layer rail.
+ * and opacity. The layer itself is picked on the layer rail. The avalanche layer has no model or time steps: its
+ * panel is a title, when its forecasts were fetched, and opacity.
  */
 const props = defineProps<{
+  /** Set on the avalanche layer, with when its forecasts were last fetched (null while they load). */
+  avalanche?: { updated: Date | null } | null
   models: ModelChoice[]
   selection: Selection
   layer: ForecastLayer
@@ -63,6 +66,8 @@ const validLabel = computed(() => {
   return validFormat.format(new Date(start + hour * 3_600_000))
 })
 
+const UPDATED_FORMAT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })
+
 const toggleLabel = computed(() => (settings.controlsCollapsed ? 'Show the controls' : 'Hide the controls'))
 </script>
 
@@ -80,8 +85,14 @@ const toggleLabel = computed(() => (settings.controlsCollapsed ? 'Show the contr
         >
           <component :is="settings.controlsCollapsed ? Maximize2 : Minimize2" :size="14" aria-hidden="true" />
         </button>
-        <PlaybackButtons v-model:playing="playing" @step="(delta) => emit('step', delta)" />
-        <span class="small min-width-0 lh-sm">
+        <span v-if="avalanche" class="small min-width-0 lh-sm">
+          <span class="fw-semibold">Avalanche danger</span>
+          <span v-if="avalanche.updated" class="text-body-secondary text-nowrap ms-1">
+            updated {{ UPDATED_FORMAT.format(avalanche.updated) }}
+          </span>
+        </span>
+        <PlaybackButtons v-if="!avalanche" v-model:playing="playing" @step="(delta) => emit('step', delta)" />
+        <span v-if="!avalanche" class="small min-width-0 lh-sm">
           <span class="fw-semibold" :title="`Times are in your time zone (${TIME_ZONE})`">{{ validLabel }}</span>
           <span v-if="offsetLabel" class="text-body-secondary tnum text-nowrap ms-1">{{ offsetLabel }}</span>
           <!-- The run is in the model picker's label; only a run other than the latest needs calling out. -->
@@ -91,6 +102,7 @@ const toggleLabel = computed(() => (settings.controlsCollapsed ? 'Show the contr
 
       <!-- Collapsed, it's the panel's bottom edge. -->
       <TimeSlider
+        v-if="!avalanche"
         v-model:index="index"
         class="full-bleed"
         :class="{ 'bottom-edge': settings.controlsCollapsed }"
@@ -100,7 +112,7 @@ const toggleLabel = computed(() => (settings.controlsCollapsed ? 'Show the contr
       />
 
       <template v-if="!settings.controlsCollapsed">
-        <div class="d-flex align-items-center gap-1">
+        <div v-if="!avalanche" class="d-flex align-items-center gap-1">
           <select
             class="form-select form-select-sm min-width-0"
             aria-label="Model"

@@ -22,15 +22,11 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
-    // Forecast overlays on a MapLibre map; model/layer (plus ?hour=&opacity=, and ?run=2026-10-29T00Z for a run
-    // other than the latest) make the view a shareable link. ?point=, ?soundings= and ?about open dialogs over it.
-    path: '/map',
+    // Forecast layers on a MapLibre map: the layer (a variable, or `avalanche`) plus ?model=&hour=&opacity=, and
+    // ?run=2026-10-29T00Z for a run other than the latest, make the view a shareable link. ?point=, ?soundings= and
+    // ?about open dialogs over it.
+    path: '/map/:layer?',
     name: 'map',
-    component: () => import('@/views/MapView.vue'),
-  },
-  {
-    path: '/map/:model/:layer',
-    name: 'map-layer',
     component: () => import('@/views/MapView.vue'),
     props: true,
   },

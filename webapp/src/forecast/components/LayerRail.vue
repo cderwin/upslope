@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Cloud, CloudRain, Layers, Snowflake, Thermometer, Wind } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import AvalancheIcon from '@/components/AvalancheIcon.vue'
 import MapButton from '@/components/MapButton.vue'
 import type { VariableGroup } from '@/forecast/selection'
 import { setGroupLayer, settings } from '@/settings/settings'
@@ -26,6 +27,7 @@ const ICONS: Record<string, Component> = {
   Precipitation: CloudRain,
   Snow: Snowflake,
   Clouds: Cloud,
+  Avalanche: AvalancheIcon,
 }
 
 type Group = VariableGroup

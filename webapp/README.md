@@ -19,8 +19,7 @@ npm run typecheck
 | `/`                               | `home`             | Redirects to `/map`                           |
 | `/annotation`                     | `annotation`       | Georegistration tool, first image selected    |
 | `/annotation/:maptype/:image`     | `annotation-image` | Same tool, deep-linked to one image           |
-| `/map`                            | `map`              | Forecast map, first layer selected            |
-| `/map/:model/:layer`              | `map-layer`        | Same map, deep-linked (`?hour=&opacity=&run=`); `?point=lat,lon` opens that point's forecast |
+| `/map/:layer?`                    | `map`              | Forecast map, at a layer (a variable, e.g. `/map/snowfall-24h?model=hrrr_3km&hour=6&opacity=0.7&run=`, or `/map/avalanche`); bare `/map` opens on the default; `?point=lat,lon` opens that point's forecast |
 | `/soundings/:station?`            | `soundings`        | Redirects to `/map?soundings=<station>`        |
 | `/about`                          | `about`            | Redirects to `/map?about`                      |
 | anything else                     | `not-found`        | 404                                           |
@@ -115,25 +114,24 @@ the other models' in the background so switching is instant.
 
 The **layer rail** (`LayerRail.vue`) down the map's left edge picks the variable:
 a round button per group (the config's `group`: Temperature, Wind,
-Precipitation, Snow, Clouds), the group shown filled with the accent and its
+Precipitation, Snow, Clouds), then the avalanche layer's (below), the group shown filled with the accent and its
 layer's `short` label in a pill beside it. Hovering a group's button (or
 tabbing to it) opens a tray of its layers' pills; clicking the button shows the
 layer last shown from that group (remembered with the settings). On touch, with
 no hover, tapping a group shows it and opens its tray, and tapping the shown
-group or its pill toggles the tray. Keys 1–5 pick a group, and pressing the
+group or its pill toggles the tray. Keys 1–6 pick a group, and pressing the
 shown group's key again steps through its layers. Groups and layers no model
 can show are disabled. The panel's **Model** picker then picks among the models
 that have the variable, each labeled with its run; ones with no frames in the
 run shown are disabled. Switching to a variable the current model lacks switches to the
 viewer's default model (set in Settings), else the config's `default_model`,
-else the first model that has it; `/map` with no model opens on the same
+else the first model that has it; a layer with no `?model=` opens on the same
 default. Switching models keeps the valid time, not the forecast hour, since
 models' runs start at different times. Switching models or variables also keeps
 the map where it is; it zooms to the new layer's domain only when that doesn't
 cover the center of the view. A first visit opens on the Pacific Northwest; later
 ones open where the viewer last looked (kept with the settings in localStorage).
-`/map/<model>/<variable>` URLs are
-unchanged. By default each model's latest run is shown. `?run=2026-10-29T00Z`
+The URL is `/map/<variable>?model=<model>`. By default each model's latest run is shown. `?run=2026-10-29T00Z`
 shows that run instead (any run kept in storage, two days by default), with a
 banner linking back to the latest; an unknown run lists the available ones.
 Runs are published once complete, so there's nothing to preview while one is
@@ -185,6 +183,38 @@ value tile under the point is fetched the first time it's needed and decoded
 exactly (no color management or premultiplied alpha), and the recent 64 are
 kept for playback (`valueAt` in `src/forecast/tiles.ts`). **Annotate this frame**, in the ⋮
 menu, appears only to admins and for layers with an annotation maptype (UW WRF).
+
+### Avalanche layer
+
+The rail's last group, **Avalanche** (`/map/avalanche`), shows every US and Canadian avalanche forecast zone instead
+of a forecast layer, colored by its current rating on the North American Public Avalanche Danger Scale. The colors
+are the NAC's (`--up-avy-*`, the same for both countries and both themes): gray outlined in blue where a center
+publishes information but no rating, unfilled once a rating expires or a center is out of season, a black outline
+around rated zones and a thick red one at Extreme. The panel shows when the forecasts were fetched and the opacity
+(of the zones' fill); there's no model or timeline, so space and the arrow keys do nothing. The legend steps through
+the scale. Hovering a zone names it with its rating. The forecast layer last shown stays loaded, hidden, so going
+back to it is instant.
+
+The forecasts come straight from the forecasters' public APIs, which allow cross-origin requests (the server isn't
+involved), fetched when the layer is shown and again every 15 minutes while the page is visible
+(`src/avalanche/api.ts`). If one country's fail, the other's still show, and the legend says which didn't load.
+
+- **US** (`unitedStates.ts`): the National Avalanche Center's `https://api.avalanche.org/v2/public/products/map-layer`,
+  every zone's polygon and rating in one call. Its issue and expiry times are UTC without a zone. A rating past its
+  expiry is never shown, as the API asks.
+- **Canada** (`canada.ts`): Avalanche Canada's API (`https://avcan-services-api.prod.avalanche.ca/forecasts/en`,
+  which also carries Parks Canada's, Kananaskis' and Avalanche Québec's regions): `areas` (polygons) and `metadata`
+  (ratings), joined on the area id. A region's rating is the highest of its alpine, treeline and below-treeline
+  ratings in the forecast window covering now (`earlyseason` and `norating` are no rating); no window covering now
+  means it has expired. Issue and expiry times are only in each region's bulletin (`products/<id>`), fetched when
+  its popup opens.
+
+Clicking a zone puts its forecast at the top of the point's menu (below): the danger icon (the
+[danger scale's](https://github.com/NationalAvalancheCenter/north-american-public-avalanche-danger-scale), in
+`src/assets/avalanche/`) and rating, any avalanche warning (US), the zone and its center (linked to the center's
+site), when it was issued and expires (in the viewer's time zone), and **Full forecast**, the zone's forecast on the
+center's site. The rail's icon is "Avalanche" by Universal Icons from the Noun Project (CC BY 3.0, credited in About;
+`src/components/AvalancheIcon.vue`, see `src/assets/icons/README.md`).
 
 ### Point forecasts
 
@@ -269,7 +299,7 @@ someone else changed the draft first.
 
 ```
 src/router/                    Route table; useQueryDialog (dialogs opened by a URL parameter)
-src/components/                MapButton (round buttons over the map), AboutDialog, UpslopeMark (the logo)
+src/components/                MapButton (round buttons over the map), AboutDialog, UpslopeMark (the logo), AvalancheIcon
 src/views/                     One component per route
 src/forecast/
   types.ts                     Forecast API types (status, run manifests) and map layers
@@ -293,6 +323,12 @@ src/pointForecast/
   sun.ts                       Sunrise and sunset, for night shading
   components/                  PointMenu (the map click menu), PointForecastDialog, PointForecastControls,
                                ForecastChart
+src/avalanche/
+  zone.ts                      A zone as the map shows it, the danger scale's labels, colors and icons
+  unitedStates.ts, canada.ts   Each country's API to zones (ratings as of now; expired ones dropped)
+  api.ts                       The avalanche layer's id and rail group; both countries' zones, refreshed
+  layer.ts                     The zones on the map (MapLibre fill and outline) and the zone under a point
+  components/                  ZoneForecast (a zone's forecast in the point menu), AvalancheLegend
 src/settings/
   settings.ts                  Viewer preferences (localStorage)
   SettingsDialog.vue           Login/logout, theme, playback speed, units and default model
