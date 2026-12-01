@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import { ChartSpline, MapPin } from '@lucide/vue'
+import type { AvalancheZone } from '@/avalanche/api'
+import ZoneForecast from '@/avalanche/components/ZoneForecast.vue'
 import type { LngLat } from '@/forecast/types'
 import { formatLatLon } from '../units'
 
-/** What a click on the map offers for that point: its value on the current layer, and its forecast. */
+/** What a click on the map offers for that point: its avalanche forecast (when the zones are shown), its value on the
+ * current layer, and its forecast. */
 const props = defineProps<{
   lngLat: LngLat
   /** The current layer's value there, e.g. `Temperature: 28 °F`; null while loading or for layers without values. */
   value: string | null
   /** Whether point forecasts cover the point (it's inside the forecast area). */
   available: boolean
+  /** The avalanche zone there, while avalanche zones are shown. */
+  zone?: AvalancheZone | null
 }>()
 
 const emit = defineEmits<{ forecast: [lngLat: LngLat] }>()
@@ -17,6 +22,7 @@ const emit = defineEmits<{ forecast: [lngLat: LngLat] }>()
 
 <template>
   <div class="point-menu small" role="menu" :aria-label="`Point ${formatLatLon(props.lngLat[1], props.lngLat[0])}`">
+    <ZoneForecast v-if="props.zone" :zone="props.zone" />
     <div class="point-menu-header">
       <div class="d-flex align-items-center gap-1 fw-semibold text-nowrap">
         <MapPin :size="14" aria-hidden="true" />

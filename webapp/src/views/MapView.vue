@@ -3,6 +3,8 @@ import { Activity, Info, Menu, Microscope, PenTool, Settings } from '@lucide/vue
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MapButton from '@/components/MapButton.vue'
+import AvalancheLegend from '@/avalanche/components/AvalancheLegend.vue'
+import { useAvalancheForecast } from '@/avalanche/api'
 import ForecastMap from '@/forecast/components/ForecastMap.vue'
 import LayerRail from '@/forecast/components/LayerRail.vue'
 import MapControls from '@/forecast/components/MapControls.vue'
@@ -31,7 +33,7 @@ import type { ForecastLayer, ForecastStatus, LngLat, RunRef } from '@/forecast/t
 import { usePlayback } from '@/forecast/usePlayback'
 import { adminToken } from '@/admin/token'
 import { useAnnotationStore } from '@/annotation/store'
-import { openSettings, settings } from '@/settings/settings'
+import { openSettings, setAvalanche, settings } from '@/settings/settings'
 import PointMenu from '@/pointForecast/components/PointMenu.vue'
 import { pointFromParam, pointParam } from '@/pointForecast/point'
 import { useQueryDialog } from '@/router/useQueryDialog'
@@ -136,6 +138,20 @@ watch([selectedLayer, () => frame.value?.hour, opacity], ([current, hour, alpha]
     },
   })
 })
+
+// Avalanche forecast zones over the map: a viewer setting, mirrored into the URL (`?avalanche`) so a link shows them
+// too. A link with it turns them on.
+if ('avalanche' in route.query) setAvalanche(true)
+watch(
+  () => settings.avalanche,
+  (shown) => {
+    if (shown === ('avalanche' in route.query)) return
+    void router.replace({ query: { ...route.query, avalanche: shown ? null : undefined } })
+  },
+  { immediate: true },
+)
+const avalanche = useAvalancheForecast(computed(() => settings.avalanche))
+const avalancheShown = computed(() => (settings.avalanche ? avalanche.forecast.value : null))
 
 // Admins can send the current frame to the annotation page.
 const annotations = useAnnotationStore()
@@ -298,6 +314,7 @@ function onKeydown(event: KeyboardEvent) {
   else if (event.key === 'ArrowRight') step(1)
   else if (event.key === '[') stepOpacity(-1)
   else if (event.key === ']') stepOpacity(1)
+  else if (event.key === 'a' && !event.altKey && !event.ctrlKey && !event.metaKey) setAvalanche(!settings.avalanche)
   else if (/^[1-9]$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
     rail.value?.activate(Number(event.key) - 1) // a layer group; again, its next layer
   } else return
@@ -357,18 +374,33 @@ onBeforeUnmount(() => {
         :opacity="opacity"
         :terrain="terrain"
         :pin="forecastPoint"
+        :avalanche="avalancheShown"
       >
-        <template #point-menu="{ lngLat, value, close }">
+        <template #point-menu="{ lngLat, value, zone, close }">
           <PointMenu
             :lng-lat="lngLat"
             :value="value"
+            :zone="zone"
             :available="inDomain(lngLat)"
             @forecast="(at) => (close(), openPointForecast(at))"
           />
         </template>
       </ForecastMap>
-      <MapLegend :name="layer.name" :legend="layer.legend" :attribution="layer.attribution" />
-      <LayerRail ref="rail" :groups="variableOptions" :selected="selection.variable" @select="selectVariable" />
+      <MapLegend :name="layer.name" :legend="layer.legend" :attribution="layer.attribution">
+        <AvalancheLegend
+          v-if="settings.avalanche"
+          :loading="avalanche.loading.value"
+          :error="avalanche.error.value"
+        />
+      </MapLegend>
+      <LayerRail
+        ref="rail"
+        :groups="variableOptions"
+        :selected="selection.variable"
+        :avalanche="settings.avalanche"
+        @select="selectVariable"
+        @avalanche="setAvalanche"
+      />
       <MapControls
         v-model:index="index"
         :opacity="opacity"

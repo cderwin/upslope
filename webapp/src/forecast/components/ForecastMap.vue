@@ -3,6 +3,8 @@ import { Map as MapIcon, Satellite } from '@lucide/vue'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { AvalancheForecast, AvalancheZone } from '@/avalanche/api'
+import { addAvalancheLayers, showAvalanche, zoneAt } from '@/avalanche/layer'
 import { formatValue } from '@/forecast/frameValues'
 import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
@@ -21,11 +23,13 @@ const props = defineProps<{
   terrain: boolean
   /** A point to mark (the open point forecast's), besides the clicked point while its menu is open. */
   pin?: LngLat | null
+  /** Avalanche forecast zones to draw over the forecast; null (or absent) hides them. */
+  avalanche?: AvalancheForecast | null
 }>()
 
 defineSlots<{
-  /** The menu for a clicked point; `close` closes it. */
-  'point-menu'(props: { lngLat: LngLat; value: string | null; close: () => void }): unknown
+  /** The menu for a clicked point, with the avalanche zone there (if they're shown); `close` closes it. */
+  'point-menu'(props: { lngLat: LngLat; value: string | null; zone: AvalancheZone | null; close: () => void }): unknown
 }>()
 
 // Frames kept as map layers: the one shown and the next few, so playback flips between layers that have drawn
@@ -198,6 +202,9 @@ function addForecastLayer() {
     },
     labelsStartId(),
   )
+  // Over the forecast and its outline, under the basemap's labels
+  addAvalancheLayers(map, labelsStartId())
+  showAvalanche(map, props.avalanche ?? null)
   live.clear()
   syncFrames()
   prefetchPending = true
@@ -242,12 +249,16 @@ async function updateHover() {
 
 function onPointer(event: maplibregl.MapMouseEvent) {
   pointer = { lngLat: [event.lngLat.lng, event.lngLat.lat], x: event.point.x, y: event.point.y }
+  // An avalanche zone is something to click: its forecast opens in the point's menu.
+  if (map) map.getCanvas().style.cursor = zoneAt(map, event.point, props.avalanche ?? null) ? 'pointer' : ''
   void updateHover()
 }
 
 // --- a clicked point's menu (the value there, and what to do with the point)
 
-const menu = ref<{ lngLat: LngLat; x: number; y: number; value: string | null } | null>(null)
+const menu = ref<{ lngLat: LngLat; x: number; y: number; value: string | null; zone: AvalancheZone | null } | null>(
+  null,
+)
 const menuElement = ref<HTMLElement | null>(null)
 let menuRequest = 0
 
@@ -259,7 +270,8 @@ function onClick(event: maplibregl.MapMouseEvent) {
     return
   }
   const lngLat: LngLat = [event.lngLat.lng, event.lngLat.lat]
-  menu.value = { lngLat, x: event.point.x, y: event.point.y, value: null }
+  const zone = map ? zoneAt(map, event.point, props.avalanche ?? null) : null
+  menu.value = { lngLat, x: event.point.x, y: event.point.y, value: null, zone }
   hoverRequest++
   hover.value = null
   const request = ++menuRequest
@@ -277,9 +289,12 @@ function closeMenu() {
   menu.value = null
 }
 
-/** Room the menu needs above the point, and from either side of the map, before it moves out of the way. */
+/** Room the menu needs above the point, and from either side of the map, before it moves out of the way; more with
+ * an avalanche zone's forecast in it. */
 const MENU_HEIGHT = 120
+const MENU_HEIGHT_ZONE = 340
 const MENU_HALF_WIDTH = 120
+const MENU_HALF_WIDTH_ZONE = 150
 
 /**
  * The menu opens centred above the point, so its actions (at the bottom) sit just above where the viewer clicked.
@@ -289,8 +304,10 @@ const menuStyle = computed(() => {
   const at = menu.value
   const canvas = container.value
   if (!at || !canvas) return {}
-  const below = at.y < MENU_HEIGHT
-  const x = at.x < MENU_HALF_WIDTH ? '-12%' : at.x > canvas.clientWidth - MENU_HALF_WIDTH ? '-88%' : '-50%'
+  const height = at.zone ? MENU_HEIGHT_ZONE : MENU_HEIGHT
+  const halfWidth = at.zone ? MENU_HALF_WIDTH_ZONE : MENU_HALF_WIDTH
+  const below = at.y < height
+  const x = at.x < halfWidth ? '-12%' : at.x > canvas.clientWidth - halfWidth ? '-88%' : '-50%'
   return {
     left: `${at.x}px`,
     top: `${at.y}px`,
@@ -435,6 +452,15 @@ watch(
 
 watch(() => settings.satellite, showBasemap)
 
+watch(
+  () => props.avalanche,
+  (forecast) => {
+    if (!map) return
+    showAvalanche(map, forecast ?? null)
+    if (!forecast) map.getCanvas().style.cursor = ''
+  },
+)
+
 // The basemap button is Vue's (teleported in) inside a MapLibre control group, so it stacks with the zoom buttons in
 // their corner and looks like them.
 const basemapElement = document.createElement('div')
@@ -469,7 +495,7 @@ const basemapControl: maplibregl.IControl = {
       </button>
     </Teleport>
     <div v-if="menu" ref="menuElement" class="point-menu-popup dropdown-menu show shadow p-0" :style="menuStyle">
-      <slot name="point-menu" :lng-lat="menu.lngLat" :value="menu.value" :close="closeMenu"></slot>
+      <slot name="point-menu" :lng-lat="menu.lngLat" :value="menu.value" :zone="menu.zone" :close="closeMenu"></slot>
     </div>
   </div>
 </template>

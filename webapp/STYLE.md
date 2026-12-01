@@ -17,6 +17,7 @@ same lightness look equally heavy), with values for both themes:
 | Charts | `--up-series-1` … `--up-series-10`, `--up-night` | One series color per model; night shading |
 | Status | `--up-{good,watch,warning,danger}` and `-bg` / `-fg` | Dots, icons and lines; tinted chip fill and its text |
 | Imagery | `--up-map-extent`, `--up-overlay-*` | Drawn over the map and annotation images, so the same in both themes; the map's round white buttons are `--up-overlay-label-bg` / `-ink` |
+| Avalanche | `--up-avy-extreme` | The thick red outline of avalanche zones rated Extreme; the same in both themes. Zones' fills and other outlines are the avalanche.org API's per-zone colors, and the danger scale's icons carry their own |
 | Brand mark | `--up-mark-bg`, `--up-mark-rock`, `--up-mark-snow`, `--up-mark-shade` | The logo's tile, mountain, snow and clouds, and cloud undersides; the same in both themes |
 
 Bootstrap is themed from these in `src/styles/bootstrap-theme.scss`: its runtime

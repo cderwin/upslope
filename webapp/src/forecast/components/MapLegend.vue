@@ -36,7 +36,7 @@ const steps = computed(() =>
 </script>
 
 <template>
-  <div v-if="legend || attribution" class="map-legend card shadow-sm small">
+  <div v-if="legend || attribution || $slots.default" class="map-legend card shadow-sm small">
     <div class="card-body p-2">
       <template v-if="legend">
         <div class="fw-medium mb-1">{{ name }} ({{ legend.units }})</div>
@@ -58,6 +58,8 @@ const steps = computed(() =>
       <div v-if="attribution" class="attribution text-body-secondary" :class="{ 'mt-1': legend }">
         {{ attribution }}
       </div>
+      <!-- More legends (the avalanche danger scale), under the layer's -->
+      <div v-if="$slots.default" :class="{ 'extra-legend': legend || attribution }"><slot /></div>
     </div>
   </div>
 </template>
@@ -139,5 +141,11 @@ const steps = computed(() =>
 
 .attribution {
   font-size: 11px;
+}
+
+.extra-legend {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: var(--bs-border-width) solid var(--bs-border-color-translucent);
 }
 </style>

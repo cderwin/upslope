@@ -20,7 +20,7 @@ npm run typecheck
 | `/annotation`                     | `annotation`       | Georegistration tool, first image selected    |
 | `/annotation/:maptype/:image`     | `annotation-image` | Same tool, deep-linked to one image           |
 | `/map`                            | `map`              | Forecast map, first layer selected            |
-| `/map/:model/:layer`              | `map-layer`        | Same map, deep-linked (`?hour=&opacity=&run=`); `?point=lat,lon` opens that point's forecast |
+| `/map/:model/:layer`              | `map-layer`        | Same map, deep-linked (`?hour=&opacity=&run=`); `?point=lat,lon` opens that point's forecast; `?avalanche` shows avalanche zones |
 | `/soundings/:station?`            | `soundings`        | Redirects to `/map?soundings=<station>`        |
 | `/about`                          | `about`            | Redirects to `/map?about`                      |
 | anything else                     | `not-found`        | 404                                           |
@@ -186,6 +186,25 @@ exactly (no color management or premultiplied alpha), and the recent 64 are
 kept for playback (`valueAt` in `src/forecast/tiles.ts`). **Annotate this frame**, in the ⋮
 menu, appears only to admins and for layers with an annotation maptype (UW WRF).
 
+### Avalanche forecasts
+
+The button at the foot of the layer rail, set apart from the groups (or the `A` key), draws every US avalanche
+forecast zone over whichever layer is shown, filled and outlined in the colors the National Avalanche Center's API
+gives each zone (gray with a blue outline where a center publishes information but no rating), with a thick red
+outline at Extreme. It's a viewer setting, kept with the others, and mirrored into the URL as `?avalanche`, so a
+link with it turns the zones on. While they're shown, the danger scale (the
+[danger scale's](https://github.com/NationalAvalancheCenter/north-american-public-avalanche-danger-scale) icons, in
+`src/assets/avalanche/`) sits under the layer's legend with a credit to avalanche.org.
+
+The zones come straight from `https://api.avalanche.org/v2/public/products/map-layer`, which allows cross-origin
+requests (`src/avalanche/api.ts`; the server isn't involved). They're fetched when turned on and again every 15
+minutes while the page is visible. The API's issue and expiry times are UTC without a zone. A rating past its expiry
+is never shown, as the API asks: the zone keeps its outline, unfilled, and says the rating expired.
+
+Clicking a zone puts its forecast at the top of the point's menu (below): the danger icon and rating, any avalanche
+warning, the zone and its center (linked to the center's site), the travel advice, when it was issued and expires
+(in the viewer's time zone), and **Full forecast**, the zone's forecast on the center's site.
+
 ### Point forecasts
 
 A click (or tap) on the map drops a pin and opens a small menu for that point:
@@ -293,6 +312,10 @@ src/pointForecast/
   sun.ts                       Sunrise and sunset, for night shading
   components/                  PointMenu (the map click menu), PointForecastDialog, PointForecastControls,
                                ForecastChart
+src/avalanche/
+  api.ts                       avalanche.org's map layer: zones, ratings (expired ones dropped), refresh
+  layer.ts                     The zones on the map (MapLibre fill and outline) and the zone under a point
+  components/                  ZoneForecast (a zone's forecast in the point menu), AvalancheLegend
 src/settings/
   settings.ts                  Viewer preferences (localStorage)
   SettingsDialog.vue           Login/logout, theme, playback speed, units and default model
