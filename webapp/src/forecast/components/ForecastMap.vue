@@ -37,12 +37,11 @@ const EXTENT_LAYER_ID = 'forecast-extent-line'
 const EXTENT_TOKEN = '--up-map-extent'
 // MapTiler's topo map; the same in light and dark mode.
 const STYLE_URL = 'https://api.maptiler.com/maps/outdoor-v2/style.json'
-// MapTiler's satellite imagery, drawn over the topo map's base (landcover and hillshade) but under its lines (contours,
-// roads, trails), labels and the forecast. Hidden rather than removed when off, so switching never reloads the style
-// (and with it the forecast's layers).
+// MapTiler's satellite imagery, drawn over the topo map's land and water but under its roads, trails, labels and the
+// forecast. Hidden rather than removed when off, so switching never reloads the style (and with it the forecast's
+// layers).
 const SATELLITE_URL = 'https://api.maptiler.com/tiles/satellite-v2/tiles.json'
 const SATELLITE_ID = 'satellite'
-const BASE_LAYER_TYPES = new Set(['background', 'fill', 'hillshade'])
 // MapTiler's terrain, as terrain RGB tiles (Mapbox's encoding).
 const DEM_URL = 'https://api.maptiler.com/tiles/terrain-rgb-v2/tiles.json'
 const DEM_SOURCE_ID = 'terrain-dem'
@@ -88,8 +87,23 @@ let frameGeneration = 0
 /** Frame index -> its map layer (and source) id, for the frames on the map. */
 const live = new Map<number, string>()
 
-function firstSymbolId(): string | undefined {
-  return map?.getStyle()?.layers?.find((layer) => layer.type === 'symbol')?.id
+/**
+ * Where the forecast goes: beneath the basemap's labels, so place names stay readable, but above every area it fills.
+ * Outdoor puts contour labels early, below its water, so the first label isn't enough: an opaque fill drawn after
+ * the forecast (water) would hide it.
+ */
+function labelsStartId(): string | undefined {
+  const layers = map?.getStyle()?.layers ?? []
+  const lastFill = layers.map((layer) => layer.type).lastIndexOf('fill')
+  return layers.find((layer, i) => i > lastFill && layer.type === 'symbol')?.id
+}
+
+/** Where the satellite imagery goes: just above the water (the last fill of the `water` source layer), so it covers
+ * the sea and lakes too, under everything drawn after that. */
+function aboveWaterId(): string | undefined {
+  const layers = map?.getStyle()?.layers ?? []
+  const water = layers.map((layer) => (layer.type === 'fill' && layer['source-layer'] === 'water' ? 1 : 0)).lastIndexOf(1)
+  return water < 0 ? labelsStartId() : layers[water + 1]?.id
 }
 
 function removeFrames() {
@@ -160,8 +174,7 @@ function prefetchWhenIdle() {
 function addSatellite() {
   if (!map || map.getSource(SATELLITE_ID)) return
   map.addSource(SATELLITE_ID, { type: 'raster', url: `${SATELLITE_URL}?key=${props.mapKey}`, tileSize: 512 })
-  const firstOverlay = map.getStyle().layers.find((layer) => !BASE_LAYER_TYPES.has(layer.type))?.id
-  map.addLayer({ id: SATELLITE_ID, type: 'raster', source: SATELLITE_ID }, firstOverlay)
+  map.addLayer({ id: SATELLITE_ID, type: 'raster', source: SATELLITE_ID }, aboveWaterId())
   showBasemap()
 }
 
@@ -176,7 +189,6 @@ function addForecastLayer() {
   addSatellite()
   applyTerrain(props.terrain)
   map.addSource(EXTENT_SOURCE_ID, { type: 'geojson', data: extent(props.layer) })
-  // Draw beneath the first label layer so place names stay readable over the forecast.
   map.addLayer(
     {
       id: EXTENT_LAYER_ID,
@@ -184,7 +196,7 @@ function addForecastLayer() {
       source: EXTENT_SOURCE_ID,
       paint: { 'line-color': token(EXTENT_TOKEN), 'line-width': 2, 'line-opacity': 0.9 },
     },
-    firstSymbolId(),
+    labelsStartId(),
   )
   live.clear()
   syncFrames()
