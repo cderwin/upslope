@@ -256,9 +256,10 @@ function onKeydown(event: KeyboardEvent) {
     0 0 0 0.25rem var(--bs-focus-ring-color);
 }
 
+/* Below the bar (and the pointer), clear of the playback buttons and time above it. */
 .hover-label {
   position: absolute;
-  bottom: calc(100% + 4px);
+  top: calc(100% + 16px);
   padding: 0.1rem 0.4rem;
   border: 1px solid var(--bs-border-color);
   border-radius: var(--bs-border-radius-sm);
