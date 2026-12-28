@@ -150,21 +150,17 @@ const anyPartial = computed(() =>
   overflow-y: auto;
 }
 
-thead th {
+/* the header's two rows stick as one, so the second needn't know the first's height */
+thead {
   position: sticky;
+  top: 0;
   z-index: 2;
+}
+
+thead th {
   background: var(--bs-modal-bg);
   white-space: nowrap;
   font-weight: 500;
-}
-
-thead tr:first-child th {
-  top: 0;
-}
-
-/* the second header row sits under the first (one line of small text plus padding) */
-thead tr:nth-child(2) th {
-  top: 1.9rem;
 }
 
 .time-col {
