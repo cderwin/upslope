@@ -1,9 +1,21 @@
+<script lang="ts">
+/** One choice in the list. */
+export interface PickerItem {
+  id: string
+  /** Shown in the list and, once chosen, in the field. */
+  label: string
+  /** Shown at the end of its row, e.g. a distance. */
+  detail?: string
+  /** Text searched besides the label (the id, region, network…). */
+  search?: string
+}
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { stationLabel, type Station } from '../api'
 
-/** A searchable list of stations, in the order given (nearest Seattle first). */
-const props = defineProps<{ stations: Station[]; disabled?: boolean }>()
+/** A searchable list of stations (sounding or weather stations), in the order given. */
+const props = defineProps<{ stations: PickerItem[]; disabled?: boolean }>()
 const selected = defineModel<string | null>({ required: true })
 
 const query = ref('')
@@ -18,7 +30,7 @@ const matches = computed(() => {
   const words = query.value.toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return props.stations
   return props.stations.filter((station) => {
-    const text = `${station.id} ${station.name} ${station.region ?? ''} ${station.country}`.toLowerCase()
+    const text = `${station.id} ${station.label} ${station.search ?? ''}`.toLowerCase()
     return words.every((word) => text.includes(word))
   })
 })
@@ -33,7 +45,7 @@ function show() {
   void scrollToActive()
 }
 
-function choose(station: Station) {
+function choose(station: PickerItem) {
   selected.value = station.id
   open.value = false
   query.value = ''
@@ -67,8 +79,8 @@ function enter() {
       aria-autocomplete="list"
       :aria-expanded="open"
       :disabled="disabled"
-      :placeholder="current ? stationLabel(current) : 'Search stations'"
-      :value="open ? query : current ? stationLabel(current) : ''"
+      :placeholder="current ? current.label : 'Search stations'"
+      :value="open ? query : current ? current.label : ''"
       @focus="show"
       @click="open || show()"
       @input="query = ($event.target as HTMLInputElement).value"
@@ -89,8 +101,8 @@ function enter() {
           tabindex="-1"
           @mousedown.prevent="choose(station)"
         >
-          <span class="text-truncate">{{ stationLabel(station) }}</span>
-          <span class="small opacity-75 text-nowrap">{{ Math.round(station.distanceMi).toLocaleString() }} mi</span>
+          <span class="text-truncate">{{ station.label }}</span>
+          <span v-if="station.detail" class="small opacity-75 text-nowrap">{{ station.detail }}</span>
         </button>
       </li>
     </ul>
