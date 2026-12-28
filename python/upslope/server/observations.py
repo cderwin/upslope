@@ -9,6 +9,7 @@ are read from storage when asked for, and a few are kept.
 import asyncio
 import csv
 import io
+import re
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
@@ -53,6 +54,9 @@ COLD_REVALIDATE = timedelta(minutes=15)
 # Most hours one timeseries request may span
 MAX_HOURS = 31 * 24
 DEFAULT_HOURS = 72
+# Times a request may ask for: anything outside is a mistake, and far outside can't be represented
+EARLIEST_TIME = int(datetime(1900, 1, 1, tzinfo=UTC).timestamp())
+LATEST_TIME = int(datetime(2200, 1, 1, tzinfo=UTC).timestamp())
 # Every refresh re-reads today and yesterday (the stations loop rewrites them every check); older days in memory
 # are re-read every this many refreshes, to pick up a backfill
 FULL_REFRESH_EVERY = 10
@@ -222,15 +226,19 @@ def parse_time(value: str | None, name: str) -> int | None:
     """A request's time: Unix seconds, or ISO 8601 (UTC when it has no offset)."""
     if value is None or value == "":
         return None
-    if value.lstrip("-").isdigit():
-        return int(value)
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        raise ValidationException(f"{name} must be Unix seconds or ISO 8601, not {value!r}") from None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return int(parsed.timestamp())
+    if re.fullmatch(r"-?\d+", value):
+        seconds = int(value)
+    else:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            seconds = int(parsed.timestamp())
+        except (ValueError, OverflowError):
+            raise ValidationException(f"{name} must be Unix seconds or ISO 8601, not {value!r}") from None
+    if not EARLIEST_TIME <= seconds <= LATEST_TIME:
+        raise ValidationException(f"{name} must be between 1900 and 2200, not {value!r}")
+    return seconds
 
 
 def _ids(value: str | None) -> list[str] | None:

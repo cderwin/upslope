@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import pyarrow as pa
 import pytest
+from litestar.exceptions import ValidationException
 from litestar.testing import TestClient
 
 from upslope.clients.observations import ObservationStore, split_days
@@ -135,6 +136,9 @@ def test_parse_time() -> None:
     assert parse_time("2026-12-28T15:00Z", "start") == int(datetime(2026, 12, 28, 15, tzinfo=UTC).timestamp())
     assert parse_time("2026-12-28T07:00:00-08:00", "start") == int(datetime(2026, 12, 28, 15, tzinfo=UTC).timestamp())
     assert parse_time(None, "start") is None
+    for bad in ("--123", "1-2", "12abc", "99999999999999999999", "-99999999999999999999", "9999-12-31T23:59:59-23:59"):
+        with pytest.raises(ValidationException):
+            parse_time(bad, "start")
 
 
 # --- the API
