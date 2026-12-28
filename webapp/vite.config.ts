@@ -24,6 +24,6 @@ export default defineConfig({
     port: 5173,
     open: '/map',
     // Forecasts and the admin API come from a running upslope server, e.g. the local stack (`just up`).
-    proxy: { '/fx': proxy, '/admin': proxy },
+    proxy: { '/fx': proxy, '/obs': proxy, '/admin': proxy },
   },
 })
