@@ -358,6 +358,18 @@ def test_a_failing_network_doesnt_stop_the_others(memory_storage, stations_confi
     assert (snotel.state, snotel.consecutive_failures) == ("ok", 0)
 
 
+def test_a_one_shot_check_carries_on_the_stored_status(memory_storage, stations_config) -> None:
+    hour = int(NOW.timestamp()) // HOUR
+    good = FakeSource([station("679:WA:SNTL")], [value("679:WA:SNTL", "TOBS", hour, 30, "degF")])
+    bad = FakeSource([], error=RuntimeError("HTTP 502"))
+    asyncio.run(loop_with(memory_storage, stations_config, {"nwac": bad, "snotel": good}).run_check())
+    # a new loop, as `upslope stations` makes: one network checked, the other's history kept
+    status = asyncio.run(loop_with(memory_storage, stations_config, {"nwac": bad, "snotel": good}).run_check(["nwac"]))
+    nwac, snotel = status.networks
+    assert (nwac.id, nwac.consecutive_failures) == ("nwac", 2)
+    assert (snotel.id, snotel.state, snotel.last_success_at) == ("snotel", "ok", NOW)
+
+
 def test_quiet_sensors_and_dropped_stations_stay_in_the_catalog(memory_storage, stations_config) -> None:
     hour = int(NOW.timestamp()) // HOUR
     nwac = FakeSource([station("28"), station("29")], [value("28", "air_temp", hour, 25, "fahrenheit")])

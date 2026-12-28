@@ -86,6 +86,10 @@ class StationsLoop:
         """
         self.checks += 1
         with log_context(f"stations check {self.checks}"):
+            # a one-shot check (`upslope stations`) starts with neither: it carries on the stored history, keeping the
+            # networks it doesn't check and their failure counts
+            if self.status is None:
+                self.status = await self._read(self.store.read_status, "status")
             if self.catalog is None:
                 self.catalog = await self._read(lambda: self.store.read_catalog()[0], "catalog")
             chosen = [n for n in self.config.networks if networks is None or n.id in networks]
