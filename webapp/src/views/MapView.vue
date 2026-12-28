@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, Info, Menu, Microscope, PenTool, Settings } from '@lucide/vue'
+import { Activity, Info, Menu, Microscope, PenTool, Settings, Thermometer } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MapButton from '@/components/MapButton.vue'
@@ -42,6 +42,7 @@ import { useQueryDialog } from '@/router/useQueryDialog'
 // Loaded on first use: the dialogs over the map (and the point forecast's charts) aren't needed to show it.
 const PointForecastDialog = defineAsyncComponent(() => import('@/pointForecast/components/PointForecastDialog.vue'))
 const SoundingsDialog = defineAsyncComponent(() => import('@/soundings/components/SoundingsDialog.vue'))
+const StationsDialog = defineAsyncComponent(() => import('@/stations/components/StationsDialog.vue'))
 const AboutDialog = defineAsyncComponent(() => import('@/components/AboutDialog.vue'))
 
 /** The layer from the URL (`/map/<layer>`): a variable, or the avalanche layer; the model is `?model=`. */
@@ -291,6 +292,17 @@ const soundings = useQueryDialog('soundings', (raw) => raw)
 const soundingsStation = ref<string | null>(soundings.value.value)
 watch(soundings.value, (station) => station !== null && (soundingsStation.value = station))
 
+/** Weather stations: a bare `?stations` for every station's last 24 hours, `?stations=<id>[:<variable>]` for one. */
+const stations = useQueryDialog('stations', (raw) => raw)
+/** What the dialog shows (kept while it animates closed); null until it's first opened. */
+const stationsSelection = ref<string | null>(stations.value.value)
+watch(stations.value, (selection) => selection !== null && (stationsSelection.value = selection))
+/** Stations are listed nearest the map's centre (where it was last left), else Snoqualmie Pass. */
+const stationsCenter = computed(() => {
+  const [lon, lat] = settings.mapView?.center ?? [-121.41, 47.42]
+  return { lat, lon }
+})
+
 /** About: `?about`. */
 const about = useQueryDialog('about', () => true)
 /** Mounted once first opened, so it can animate closed. */
@@ -453,6 +465,7 @@ onBeforeUnmount(() => {
       <MapButton v-if="adminToken.token" label="Annotation" @click="router.push({ name: 'annotation' })">
         <PenTool aria-hidden="true" />
       </MapButton>
+      <MapButton label="Weather stations" @click="stations.show()"><Thermometer aria-hidden="true" /></MapButton>
       <MapButton label="Soundings" @click="soundings.show()"><Microscope aria-hidden="true" /></MapButton>
       <div class="dropdown">
         <MapButton :label="`Menu · ${statusLabel}`" data-bs-toggle="dropdown" data-bs-offset="0,8" aria-expanded="false">
@@ -493,6 +506,13 @@ onBeforeUnmount(() => {
       v-model:open="soundings.open.value"
       :station="soundingsStation"
       @select-station="soundings.replace"
+    />
+    <StationsDialog
+      v-if="stationsSelection !== null"
+      v-model:open="stations.open.value"
+      :selection="stationsSelection"
+      :center="stationsCenter"
+      @select="stations.replace"
     />
     <AboutDialog v-if="aboutMounted" v-model:open="about.open.value" @soundings="aboutToSoundings" />
   </div>

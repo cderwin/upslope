@@ -111,7 +111,7 @@ export function stationLabel(station: Station): string {
 }
 
 /** Great-circle distance. */
-function distanceMi(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
+export function distanceMi(a: { lat: number; lon: number }, b: { lat: number; lon: number }): number {
   const rad = Math.PI / 180
   const dLat = (b.lat - a.lat) * rad
   const dLon = (b.lon - a.lon) * rad
