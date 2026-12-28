@@ -1,0 +1,122 @@
+{
+ "UNITS": {
+  "air_temp": "fahrenheit",
+  "battery_voltage": "volt",
+  "precip_accum_one_hour": "inches",
+  "relative_humidity": "%",
+  "snow_depth": "inches",
+  "snow_depth_24h": "inches",
+  "snow_depth_24hr": "inches"
+ },
+ "VARIABLES": [
+  {
+   "variable": "battery_voltage",
+   "long_name": "Battery Voltage"
+  },
+  {
+   "variable": "air_temp",
+   "long_name": "Air Temperature"
+  },
+  {
+   "variable": "relative_humidity",
+   "long_name": "Relative Humidity"
+  },
+  {
+   "variable": "precip_accum_one_hour",
+   "long_name": "Precip Accumulated 1hr"
+  },
+  {
+   "variable": "snow_depth_24h",
+   "long_name": "Snow Depth 24hr"
+  },
+  {
+   "variable": "snow_depth",
+   "long_name": "Snow Depth"
+  },
+  {
+   "variable": "snow_depth_24hr",
+   "long_name": "24hr Snow Depth diff"
+  }
+ ],
+ "STATION": [
+  {
+   "id": "00000000-0000-0000-0000-000000000000",
+   "stid": "28",
+   "name": "Crystal Base",
+   "latitude": 46.9305,
+   "longitude": -121.47578,
+   "elevation": 4540.0,
+   "timezone": "America/Vancouver",
+   "source": "nwac",
+   "meta": {
+    "state": "WA",
+    "datalogger_num_id": 75,
+    "datalogger_char_id": "CML",
+    "weather_station_partner": "Crystal Mt. Ski Area"
+   },
+   "station_note": [],
+   "observations": [
+    {
+     "air_temp": 23,
+     "date_time": "2026-12-27T15:00:00Z",
+     "snow_depth": 57,
+     "snow_depth_24h": 9,
+     "battery_voltage": 13,
+     "relative_humidity": 98,
+     "precip_accum_one_hour": 0.0,
+     "snow_depth_24hr": 5.0
+    },
+    {
+     "air_temp": 25,
+     "date_time": "2026-12-27T16:00:00Z",
+     "snow_depth": 56,
+     "snow_depth_24h": 8,
+     "battery_voltage": 13,
+     "relative_humidity": 98,
+     "precip_accum_one_hour": 0.0,
+     "snow_depth_24hr": 4.0
+    },
+    {
+     "air_temp": 27,
+     "date_time": "2026-12-27T17:00:00Z",
+     "snow_depth": 124,
+     "snow_depth_24h": 0,
+     "battery_voltage": 13,
+     "relative_humidity": 99,
+     "precip_accum_one_hour": 0.0,
+     "snow_depth_24hr": 71.0
+    },
+    {
+     "air_temp": 30,
+     "date_time": "2026-12-27T18:00:00Z",
+     "snow_depth": 190,
+     "snow_depth_24h": 0,
+     "battery_voltage": 13,
+     "relative_humidity": 97,
+     "precip_accum_one_hour": 0.0,
+     "snow_depth_24hr": 137.0
+    },
+    {
+     "air_temp": 31,
+     "date_time": "2026-12-27T19:00:00Z",
+     "snow_depth": 57,
+     "snow_depth_24h": 0,
+     "battery_voltage": 13,
+     "relative_humidity": 96,
+     "precip_accum_one_hour": 0.0,
+     "snow_depth_24hr": 4.0
+    },
+    {
+     "air_temp": 32,
+     "date_time": "2026-12-27T20:00:00Z",
+     "snow_depth": 58,
+     "snow_depth_24h": 0,
+     "battery_voltage": 13,
+     "relative_humidity": 93,
+     "precip_accum_one_hour": 0.01,
+     "snow_depth_24hr": 4.0
+    }
+   ]
+  }
+ ]
+}

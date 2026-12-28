@@ -26,7 +26,7 @@ cd python && uv run upslope --help
 cd python && uv add <pkg>     # add a dependency (updates pyproject.toml and uv.lock)
 ```
 
-`just py-sync-once` / `just py-sync-loop` / `just py-serve` / `just deploy` talk to real storage or
+`just py-sync-once` / `just py-sync-loop` / `just py-stations-once` / `just py-stations-loop` / `just py-serve` / `just deploy` talk to real storage or
 production. Don't run them unless asked. `just up` runs everything locally
 against MinIO and is safe. Merging a PR to `main` deploys to production
 (`.github/workflows/deploy.yml`), so don't merge without being asked.
@@ -42,6 +42,9 @@ against MinIO and is safe. Merging a PR to `main` deploys to production
 | `config.py` | Loads and validates `config/forecast.yaml`: models, the variables archived and the map's layers, each map layer resolved per model (`MapLayer`) with its fingerprint |
 | `sync/` | The sync process (`upslope sync-loop`): `loop.py` (checks on the clock, `forecasts/status.json`), `driver.py` (per model: archive new complete runs, draw the newest one's map, publish manifests, `latest.json`, `index.json`, retention), `workers.py` (the process pool), `frames.py` (drawing a gridded layer from an archived run, or a UW WRF image), `tiles.py` (PMTiles pyramids and value tiles), `scales.py` (color scales), `manifest.py` (manifest, index and status schemas) |
 | `schedule.py` | Running checks on the clock |
+| `supervisor.py` | `upslope loops`: runs `sync-loop` and `stations-loop` as child processes on the sync machine, restarting either if it exits |
+| `stations/` | Weather station observations (`upslope stations-loop`): `spec.py` (catalog and status schemas), `sources/` (snowobs for NWAC, NRCS AWDB for SNOTEL), `normalize.py` (observed variables, units, the hourly axis, gauge increments, range flags), `loop.py` (checks on the clock) |
+| `clients/observations.py` | `ObservationStore`: `observations/` in the private bucket (catalog, status, hourly Parquet day files per network) |
 | `archive/` | The forecast archive: standardized Zarr runs per model in the private bucket, and point forecasts from it. `conversions.py` (derivations, units, lead axis), `run.py` (archiving one run), `sources/` (dynamical.org with its catalog, Open-Meteo), `window.py` (a region's window of a grid), `writer.py`, `store.py`, `point.py`, `cache.py` (the server's local copies), `dem.py` |
 | `annotation_service.py` | All annotation edits/publishing (async, locked, conditional writes) |
 | `clients/storage.py` | `StorageClient` over S3/Tigris (`build()` the private bucket, `build_public()` the public one); conditional writes via ETags |
@@ -83,7 +86,8 @@ Match the surrounding code. Specifically:
   buckets with the server: it's the one writer of `archive/` (private bucket) and
   `forecasts/` (public bucket). Exactly one of each runs (`--ha=false`): two syncs
   would race on indexes and manifests. Don't add designs that assume multiple
-  syncs.
+  syncs. The stations loop (`upslope stations-loop`) is likewise the one writer of
+  `observations/` (private bucket); both run on the sync machine under `upslope loops`.
 - **Upstream data is read once.** A gridded run is read from its source only to
   archive it; its map frames are drawn from the archived copy, never from the
   upstream again.

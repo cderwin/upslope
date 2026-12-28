@@ -166,7 +166,10 @@ start. Production never reads it.
 `sync-loop` (`upslope/sync/loop.py`) runs a check every 15 minutes, on the clock (`--interval`), and also at
 startup with `--run-immediately`. It's its own process, apart from the server: in production the `sync` Fly
 process group, on its own machine, so syncing never slows down requests (`fly.toml`); locally, `just up`'s `sync`
-service. Exactly one may run, since two would race on indexes, manifests and retention; deploys pass
+service. On that machine it runs under `upslope loops`, beside the [stations loop](#weather-stations): each loop
+its own child process, restarted (after a backoff of 5 s, doubling up to 5 minutes while it keeps failing) if it
+exits, so one crashing or running out of memory never stops the other. SIGTERM (a deploy) is passed on to both,
+which are killed if they haven't exited within 20 s. `--only sync` or `--only stations` runs one of them. Exactly one may run, since two would race on indexes, manifests and retention; deploys pass
 `--ha=false`. It's the only writer of `archive/` (private bucket) and `forecasts/` (public bucket). `sync` runs
 one check and exits; both read storage settings from `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
 `AWS_ENDPOINT_URL_S3`, `BUCKET_NAME` (the private bucket: annotations and the archive), `PUBLIC_BUCKET_NAME` (the
@@ -557,4 +560,53 @@ total whatever the model's step or reset convention; winds are earth-relative
 (grid-relative HRRR and RRFS winds are rotated; HRDPS and NBM winds are
 converted from speed and direction); the freezing level is 0 at or below the
 surface; values beyond a variable's `values` range are clamped to it.
+
+## Weather stations
+
+Weather stations' observations (`upslope/stations/`) are read from each network's upstream, normalized to the
+observed variables in `config/forecast.yaml` (`stations`) and stored hourly in the private bucket, so the server
+never waits on an upstream and the history doesn't depend on how long each keeps it.
+
+| Network | Source | Stations |
+| --- | --- | --- |
+| `nwac` | the snowobs weather API (`api.snowobs.com/wx/v1`, needs `SNOWOBS_TOKEN`) | NWAC's, in WA and OR |
+| `snotel` | the NRCS AWDB REST API (`wcc.sc.egov.usda.gov/awdbRestApi`) | every active SNOTEL station (`SNTL`), all states |
+
+`stations-loop` (`upslope/stations/loop.py`) checks every network every 15 minutes, on the clock, and runs beside
+the sync under `upslope loops` (see [The sync](#the-sync)); `stations` runs one check and exits (`-n <network>` for
+one, `--hours N` to read further back than each network's `lookback_hours`, a backfill). Networks are checked
+concurrently and one failing never stops the others. Each check, per network:
+
+1. List its stations (snowobs' `station/data/current/`; AWDB's `stations?stationTriplets=*:*:SNTL&activeOnly=true`).
+2. Read the last `lookback_hours` (6) of values, so late and revised ones are picked up: snowobs' timeseries for
+   up to 60 stations a request, AWDB's `/data` in batches under its limit of 1000 station-elements, three at once.
+3. Normalize (`upslope/stations/normalize.py`):
+   - Each upstream field becomes the observed variable its network maps it to, in the variable's units (US units
+     are converted).
+   - Each value is put on the nearest hour (UTC; AWDB's local standard times are converted with each station's
+     offset) if it's within 10 minutes of one.
+   - A gauge's running total (`derive: increments`, SNOTEL's `PREC`) becomes hourly amounts: how far the total rose
+     above the highest it had been, so jitter isn't counted, with a drop of more than 25 mm read as a reset.
+   - Values outside the variable's `valid` range are kept, flagged `range`. Datalogger missing codes (-7999) are
+     left out.
+4. Merge the values into the day files they fall on (a value for the same station, sensor and hour replaces the
+   stored one; values are never deleted), then update the catalog and status.
+
+A station's id is `<network>-<upstream id>`: `nwac-28`, or `snotel-679-wa` for AWDB's `679:WA:SNTL`. Each sensor
+is one observed variable, keyed by its id; a view (`stations.views`, a composite of several stations' sensors such
+as a sheltered plot's snow and a ridge's wind) keys them `<variable>@<label>`. A station the upstream stops listing
+stays in the catalog, inactive, as does a sensor that goes quiet.
+
+### Observations layout
+
+| Key (private bucket) | Contents |
+| --- | --- |
+| `observations/catalog.json` | Every network's stations: `{stations: [{id, name, lat, lon, elevation_m, sensors: [{id, variable, units, upstream, derived}], network, upstream_id, timezone, region, country, operator, active, last_obs}], updated_at}` |
+| `observations/status.json` | The stations loop's health: `{check, finished_at, next_check_at, networks: [{id, state, checked_at, seconds, stations, values, newest_obs, last_success_at, consecutive_failures, error}]}` |
+| `observations/hourly/<network>/<YYYY>/<YYYY-MM-DD>.parquet` | One UTC day of a network's values: rows of `station` (string), `sensor` (string), `time` (int64, Unix seconds on the hour), `value` (float32, in the variable's units), `flag` (string, null when the value looks right), sorted by station, sensor and time; zstd-compressed |
+
+Times are Unix seconds, as in point forecasts. Only values that exist are stored, so an hour with nothing has no
+row. A day's file is rewritten by every check that reads values on it, so today's changes every 15 minutes and older
+days settle once the upstream stops revising them. Read one with `pyarrow.parquet.read_table`, or
+`just py-stations-once` to fill a local bucket.
 

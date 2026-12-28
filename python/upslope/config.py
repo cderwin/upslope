@@ -8,6 +8,8 @@ One config is the single source of truth for model names, variables and map laye
   of derivations, colored with a named scale; image-only layers (UW WRF) are pictures UW draws.
 - `models` say where each model's runs come from (`source`), which upstream field gives each variable it
   archives, and which layers its map shows.
+- `stations` are weather station observations: the observed variables stored, the networks of stations they come
+  from (and which upstream field gives each variable), and composite views of several stations' sensors.
 
 The sync (`upslope.sync`) reads each complete run from its source once, archives it and draws its map frames.
 Everything is validated at load time; whether an upstream really has a field is checked against the live data by
@@ -558,6 +560,208 @@ class MapLayer:
         return self.url.format(init=initialized.astimezone(UTC), hour=hour)
 
 
+# --- stations: weather station observations (`upslope.stations`)
+
+# `instant`, or a `sum`, `mean` or `max` over the hour ending at each observation
+ObservationKind = Literal["instant", "sum", "mean", "max"]
+# How an upstream field gives an observed variable: as it is, or the hourly amounts from a gauge's running total
+ObservationDerivation = Literal["value", "increments"]
+
+
+@define(frozen=True)
+class ObservedVariable:
+    """A standard observed variable: what every network's stations are stored and served as.
+
+    Attributes:
+        id: Variable id, e.g. `air_temperature`; also a sensor's id (`air_temperature@summit` in a view).
+        name: Display name.
+        units: Units values are stored and served in (see `upslope.archive.conversions.UNITS`).
+        kind: `instant`, or a `sum`, `mean` or `max` over the hour ending at each observation.
+        forecast: The forecast variable it compares with (one of `variables`), if any.
+        valid: (min, max) in `units`: values outside it are kept but flagged `range`.
+    """
+
+    id: str
+    name: str
+    units: str
+    kind: ObservationKind = "instant"
+    forecast: str | None = None
+    valid: tuple[float, float] | None = None
+
+    def __attrs_post_init__(self) -> None:
+        from upslope.archive.conversions import UNITS
+
+        check_id("observed variable", self.id)
+        if self.units not in UNITS:
+            raise ConfigError(f"observed variable {self.id}: unknown units {self.units!r}; known: {', '.join(sorted(UNITS))}")
+        if self.valid is not None and self.valid[0] >= self.valid[1]:
+            raise ConfigError(f"observed variable {self.id}: valid must be [min, max] with min < max")
+
+
+@define(frozen=True)
+class ObservedField:
+    """Which upstream field gives an observed variable. In the config, a bare name is `{field: <name>}`.
+
+    Attributes:
+        field: The upstream's name for it, e.g. `air_temp` (snowobs) or `TOBS` (AWDB).
+        derive: `value` as it is, or `increments`: hourly amounts from a gauge's running total (resets and
+            jitter handled in `upslope.stations.normalize`).
+    """
+
+    field: str
+    derive: ObservationDerivation = "value"
+
+
+@define(frozen=True)
+class SnowobsSourceConfig:
+    """Stations from the snowobs weather API (api.snowobs.com, NWAC's station data). Needs `SNOWOBS_TOKEN`.
+
+    Attributes:
+        source: snowobs' name for the network, e.g. `nwac`.
+        kind: Source kind, `snowobs`.
+    """
+
+    source: str
+    kind: Literal["snowobs"] = "snowobs"
+
+
+@define(frozen=True)
+class AwdbSourceConfig:
+    """Stations from the NRCS Air and Water Database REST API (SNOTEL and other NRCS networks), all states.
+
+    Attributes:
+        network: AWDB network code, e.g. `SNTL`.
+        kind: Source kind, `awdb`.
+    """
+
+    network: str
+    kind: Literal["awdb"] = "awdb"
+
+
+StationSourceConfig = SnowobsSourceConfig | AwdbSourceConfig
+
+
+@define(frozen=True)
+class Network:
+    """A network of weather stations, read from one source.
+
+    Attributes:
+        id: Stable identifier, the prefix of its stations' ids (`nwac-28`) and in storage keys.
+        name: Display name.
+        source: Where its observations come from.
+        variables: Observed variable id -> the upstream field that gives it; other fields are ignored.
+        attribution: Credit for the data, served with every response that has it.
+        url: Where to read about the network.
+        lookback_hours: How far back each check reads, so late or revised observations are picked up.
+    """
+
+    id: str
+    name: str
+    source: StationSourceConfig
+    variables: dict[str, ObservedField]
+    attribution: str
+    url: str | None = None
+    lookback_hours: int = 6
+
+    def __attrs_post_init__(self) -> None:
+        check_id("network", self.id)
+        if not 1 <= self.lookback_hours <= 24 * 31:
+            raise ConfigError(f"network {self.id}: lookback_hours must be 1 to {24 * 31}")
+
+
+@define(frozen=True)
+class ViewSensor:
+    """Sensors one station gives a view.
+
+    Attributes:
+        station: The station's id, e.g. `nwac-29`.
+        label: What the view calls its sensors, e.g. `Summit`; lowercased, it suffixes their ids (`wind_speed@summit`).
+        variables: The observed variables to take from it; None for all it has.
+    """
+
+    station: str
+    label: str
+    variables: list[str] | None = None
+
+    @property
+    def key(self) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", self.label.lower()).strip("-")
+
+
+@define(frozen=True)
+class View:
+    """A composite station: chosen sensors of several stations, e.g. a sheltered site's snow and a ridge's wind.
+
+    Attributes:
+        id: Stable identifier, used like a station's.
+        name: Display name.
+        sensors: Where its sensors come from, in display order.
+    """
+
+    id: str
+    name: str
+    sensors: list[ViewSensor]
+
+    def __attrs_post_init__(self) -> None:
+        check_id("view", self.id)
+        if not self.sensors:
+            raise ConfigError(f"view {self.id}: needs at least one station's sensors")
+        keys = [sensor.key for sensor in self.sensors]
+        if "" in keys or len(set(keys)) != len(keys):
+            raise ConfigError(f"view {self.id}: sensor labels must be distinct and not empty")
+
+
+@define(frozen=True)
+class StationsConfig:
+    """Weather station observations: the variables stored, the networks they come from and composite views.
+
+    Attributes:
+        variables: The observed variables, in display order.
+        networks: The networks, in display order.
+        views: Composite stations, in display order.
+    """
+
+    variables: list[ObservedVariable]
+    networks: list[Network]
+    views: list[View] = field(factory=list)
+
+    def __attrs_post_init__(self) -> None:
+        variable_ids = [v.id for v in self.variables]
+        for kind, ids in (
+            ("observed variable", variable_ids),
+            ("network", [n.id for n in self.networks]),
+            ("view", [v.id for v in self.views]),
+        ):
+            if duplicates := sorted({i for i in ids if ids.count(i) > 1}):
+                raise ConfigError(f"duplicate {kind} ids {duplicates}")
+        for network in self.networks:
+            if unknown := sorted(set(network.variables) - set(variable_ids)):
+                raise ConfigError(f"network {network.id}: {', '.join(unknown)} aren't observed variables")
+            for variable_id, source in network.variables.items():
+                if source.derive == "increments" and self.variable(variable_id).kind != "sum":
+                    raise ConfigError(f"network {network.id}: increments give a sum, but {variable_id} isn't one")
+        network_ids = {n.id for n in self.networks}
+        for view in self.views:
+            for sensor in view.sensors:
+                if sensor.station.split("-", 1)[0] not in network_ids:
+                    raise ConfigError(f"view {view.id}: {sensor.station} isn't in one of the networks")
+                if unknown := sorted(set(sensor.variables or ()) - set(variable_ids)):
+                    raise ConfigError(f"view {view.id}: {', '.join(unknown)} aren't observed variables")
+
+    def variable(self, variable_id: str) -> ObservedVariable:
+        """An observed variable by id. Raises KeyError if there's none."""
+        for variable in self.variables:
+            if variable.id == variable_id:
+                return variable
+        raise KeyError(variable_id)
+
+    def network(self, network_id: str) -> Network | None:
+        return next((n for n in self.networks if n.id == network_id), None)
+
+    def view(self, view_id: str) -> View | None:
+        return next((v for v in self.views if v.id == view_id), None)
+
+
 @define(frozen=True)
 class ForecastConfig:
     """Every model, the variables archived from them and the layers the map shows.
@@ -568,6 +772,7 @@ class ForecastConfig:
         layers: The map's layers, in display order.
         models: The models, in display order.
         default_model: The model the map opens on, and switches to when the viewer's model lacks a layer.
+        stations: Weather station observations; None without any.
     """
 
     defaults: Defaults
@@ -575,6 +780,7 @@ class ForecastConfig:
     layers: list[Layer]
     models: list[Model]
     default_model: str | None = None
+    stations: StationsConfig | None = None
     _map_layers: dict[str, list[MapLayer]] = field(factory=dict, init=False, eq=False, repr=False)
 
     def __attrs_post_init__(self) -> None:
@@ -605,6 +811,10 @@ class ForecastConfig:
             default = self.model(self.default_model)
             if default is None or default.map is None:
                 raise ConfigError(f"default_model {self.default_model!r} isn't a model on the map")
+        if self.stations is not None:
+            for observed in self.stations.variables:
+                if observed.forecast is not None and observed.forecast not in variables:
+                    raise ConfigError(f"observed variable {observed.id}: forecast {observed.forecast!r} isn't one of the variables")
 
     @staticmethod
     def _check_layer(layer: Layer, variables: dict[str, Variable]) -> None:
@@ -763,6 +973,10 @@ class ForecastConfig:
         converter.register_structure_hook(
             SourceField, lambda value, type_: SourceField((value,)) if isinstance(value, str) else structure_field(value, type_)
         )
+        structure_observed = converter.get_structure_hook(ObservedField)
+        converter.register_structure_hook(
+            ObservedField, lambda value, type_: ObservedField(value) if isinstance(value, str) else structure_observed(value, type_)
+        )
         structure_ref = converter.get_structure_hook(MapLayerConfig)
         converter.register_structure_hook(
             MapLayerConfig, lambda value, type_: MapLayerConfig(value) if isinstance(value, str) else structure_ref(value, type_)
@@ -805,7 +1019,8 @@ def _check_url(where: str, ref: MapLayerConfig) -> None:
 
 def _normalize(data: dict) -> dict:
     """The config file's shorthand, spelled out: `variables` and `layers` are mappings from id (the config takes
-    lists, in that order), a layer's `from` is its `variables`, and models take the defaults they leave out."""
+    lists, in that order), a layer's `from` is its `variables`, and models take the defaults they leave out. The same
+    goes for `stations`' `variables`, `networks` and `views`."""
     data = dict(data)
     for key in ("defaults", "variables", "layers", "models"):
         if key not in data:
@@ -836,6 +1051,13 @@ def _normalize(data: dict) -> dict:
                 model["start_times"] = list(DEFAULT_START_TIMES)
         models.append(model)
     data["models"] = models
+    if isinstance(data.get("stations"), dict):
+        stations = dict(data["stations"])
+        # `variables`, `networks` and `views` are mappings from id, in display order
+        for key in ("variables", "networks", "views"):
+            if isinstance(stations.get(key), dict):
+                stations[key] = [{"id": id_, **(value or {})} for id_, value in stations[key].items()]
+        data["stations"] = stations
     return data
 
 

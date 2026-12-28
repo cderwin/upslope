@@ -42,6 +42,18 @@ py-sync-once *args:
 py-sync-loop *args:
     uv run upslope sync-loop {{ args }}
 
+# Read weather stations' observations once (-n <network> for one, --hours N to backfill), against the S3 settings in .env.local
+[group('python')]
+[working-directory('python')]
+py-stations-once *args:
+    uv run upslope stations {{ args }}
+
+# Run the stations loop (a check every 15 minutes) against the S3 settings in .env.local
+[group('python')]
+[working-directory('python')]
+py-stations-loop *args:
+    uv run upslope stations-loop {{ args }}
+
 # Run a one-off storage migration (python/migrations/) against the S3 settings in .env.local
 [group('python')]
 [working-directory('python')]
