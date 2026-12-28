@@ -34,10 +34,11 @@ it:
 | Button | Opens |
 | --- | --- |
 | **Annotation** (pen) | The annotation page; shown only while an admin token is stored (the page still works by URL and asks for the token) |
+| **Weather stations** (thermometer) | `StationsDialog`, at `?stations` (every station's last 24 hours) or `?stations=<id>` (one station's hourly table) |
 | **Soundings** (microscope) | `SoundingsDialog`, at `?soundings=<station>` (a bare `?soundings`: the nearest station to Seattle) |
 | **Menu** (with the status dot) | A dropdown: **Settings** (`SettingsDialog`), **About Upslope** (`AboutDialog`, at `?about`) and **Forecast status** (`RunStatusDialog`, below) |
 
-Dialogs at a URL parameter (`?point=`, `?soundings=`, `?about`;
+Dialogs at a URL parameter (`?point=`, `?stations=`, `?soundings=`, `?about`;
 `src/router/useQueryDialog.ts`) can be linked to and reloaded, and Back closes
 them. The bottom-right corner holds MapLibre's zoom and compass buttons, the
 basemap button above them in the same style (satellite imagery or the topo map,
@@ -84,7 +85,8 @@ the local stack (`just up`, admin token `upslope-local-admin`) alongside
 `npm run dev`.
 
 The forecast status comes from the server (`/fx/status`; see `python/README.md`),
-which the dev server also proxies to `localhost:8000`. Manifests and frames load
+which the dev server also proxies to `localhost:8000`, as it does weather station
+observations (`/obs`). Manifests and frames load
 straight from the public bucket, at the status's `data_url`. Point forecasts come
 from `/fx/point`, which needs the server's archive cache (`ARCHIVE_CACHE_DIR`).
 
@@ -275,6 +277,40 @@ controls. It's a plain script that sets `window.SkewT`; `src/soundings/skewt.ts`
 loads it, types the parts used, switches its heights to feet and cleans up after
 it. Press and drag on the chart to read a level's values.
 
+## Weather stations
+
+The Weather stations dialog shows observations from the server's `/obs` API
+(`src/stations/api.ts`; see "Observations API" in `python/README.md`): NWAC's
+stations, SNOTEL, and *sites*, the server's views that combine a site's stations
+(a study plot's snow with the ridge-top's wind). The server normalizes every
+network into metric units on an hourly axis; the dialog only converts to the
+Settings units (`src/stations/display.ts`: snow depth in in or cm, SWE in in or
+mm, the rest as point forecasts show them).
+
+- **`?stations`**: every station's last 24 hours (`/obs/latest?hours=24`) in one
+  sortable table, nearest the map's centre first: temperature now, low and high,
+  precipitation, the change in snow depth and SWE, NWAC's 24-hour new snow, the
+  peak gust with the wind's direction, and how long ago it reported (stale after
+  three hours). It filters by name and network; a value opens the station with
+  its columns highlighted (`?stations=<id>:<variable>`).
+- **`?stations=<id>`**: the station's headline values, then its hourly table
+  (`/obs/stations/<id>/timeseries`) over 24 hours, 3 days or 7 days, newest
+  first, with like columns grouped (temperature, RH, wind, precipitation, snow,
+  SWE…) and, for a site, a column per station. Hours are in the station's time
+  zone, with a row per day. 24-hour precipitation and changes are worked out
+  from the hourly values; values the server flags as out of range are struck
+  through. **CSV** downloads the same hours.
+
+A 24-hour precipitation total missing some hours (in the table, the overview or
+the headline) is still shown, marked with an asterisk; hovering says how many
+of the 24 hours it has.
+
+While the dialog is open it loads everything again every 5 minutes (the
+stations loop checks every 15), and on reopening once what it has is that old.
+
+The station picker (`src/components/StationPicker.vue`, shared with the
+soundings dialog) searches every station and site by name, region and network.
+
 ## Annotation page
 
 The page asks for the admin token (kept in `localStorage` until you log out in
@@ -299,7 +335,7 @@ someone else changed the draft first.
 
 ```
 src/router/                    Route table; useQueryDialog (dialogs opened by a URL parameter)
-src/components/                MapButton (round buttons over the map), AboutDialog, UpslopeMark (the logo), AvalancheIcon
+src/components/                MapButton (round buttons over the map), StationPicker (searchable combobox), AboutDialog, UpslopeMark (the logo), AvalancheIcon
 src/views/                     One component per route
 src/forecast/
   types.ts                     Forecast API types (status, run manifests) and map layers
@@ -311,10 +347,15 @@ src/admin/
   token.ts                     Admin token (localStorage) and prompt state
   api.ts                       Authenticated requests; 401/403/412 handling
   TokenDialog.vue              Token prompt
+src/stations/
+  types.ts                     /obs responses
+  api.ts                       Observations API requests
+  display.ts                   Display units, the hourly table's column groups and derived values
+  components/                  StationsDialog, StationsOverview (every station), StationTable (one station's hours)
 src/soundings/
   api.ts                       IEM stations and soundings, unit conversion
   skewt.ts                     Typed wrapper over skewt-plus
-  components/                  SoundingsDialog, StationPicker (searchable combobox), SkewTChart
+  components/                  SoundingsDialog, SkewTChart
 src/pointForecast/
   types.ts                     /fx/point response
   point.ts                     ?point= parsing

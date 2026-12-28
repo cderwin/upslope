@@ -4,7 +4,7 @@ import { useBootstrapModal } from '@/annotation/useBootstrapModal'
 import { ago } from '@/forecast/api'
 import { fetchLatestSounding, fetchStations, stationLabel, type Sounding, type Station } from '@/soundings/api'
 import SkewTChart from '@/soundings/components/SkewTChart.vue'
-import StationPicker from '@/soundings/components/StationPicker.vue'
+import StationPicker, { type PickerItem } from '@/components/StationPicker.vue'
 
 /** The latest sounding from a station, over the map (`?soundings=<station>`; a bare `?soundings` for the nearest to
  * Seattle). */
@@ -28,6 +28,14 @@ const requested = computed(() => props.station || null)
 /** The station shown: the one asked for, else the nearest to Seattle. */
 const stationId = computed(() => requested.value ?? stations.value[0]?.id ?? null)
 const station = computed(() => stations.value.find((s) => s.id === stationId.value) ?? null)
+const pickerItems = computed<PickerItem[]>(() =>
+  stations.value.map((s) => ({
+    id: s.id,
+    label: stationLabel(s),
+    detail: `${Math.round(s.distanceMi).toLocaleString()} mi`,
+    search: `${s.name} ${s.region ?? ''} ${s.country}`,
+  })),
+)
 const unknownStation = computed(() => stations.value.length > 0 && requested.value !== null && !station.value)
 
 const selected = computed({
@@ -115,7 +123,7 @@ const validLabel = computed(() => {
         <div class="modal-body px-sm-4">
           <div v-if="stationsError" class="alert alert-danger">{{ stationsError }}</div>
           <template v-else>
-            <StationPicker v-model="selected" class="mb-3" :stations="stations" :disabled="!stations.length" />
+            <StationPicker v-model="selected" class="mb-3" :stations="pickerItems" :disabled="!stations.length" />
 
             <div v-if="!stations.length" class="text-body-secondary">Loading stations…</div>
             <div v-else-if="unknownStation" class="alert alert-warning">
