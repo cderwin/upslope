@@ -1,7 +1,7 @@
 # Local end-to-end stack: MinIO as the S3 backend, seeded with the repo's annotation snapshot
 # (dev/georegistration), plus the upslope server and the sync, which checks every model for new runs at startup
-# and then every 15 minutes, archiving them and drawing their maps (as in production, separate processes sharing
-# the buckets).
+# and then every 15 minutes, archiving them and drawing their maps, and reads weather stations' observations (as in
+# production, separate processes sharing the buckets).
 #   just up      # build and start, then open http://localhost:8000/map
 #   just watch   # the same, then rebuild the server and sync whenever their source changes
 #   just reset   # stop and wipe MinIO's data (the next `up` seeds the snapshot again)
@@ -102,8 +102,12 @@ services:
   sync:
     build: *upslope-build
     image: upslope:local
-    command: ["upslope", "sync-loop", "--run-immediately"]
-    environment: *s3-env
+    # the model sync and the stations loop, each in its own process (as on the sync machine in production)
+    command: ["upslope", "loops", "--run-immediately"]
+    environment:
+      <<: *s3-env
+      # NWAC's stations (snowobs); without it NWAC's checks fail (in observations/status.json) and the rest carry on
+      SNOWOBS_TOKEN: ${SNOWOBS_TOKEN:-}
     # the image's healthcheck is the server's
     healthcheck:
       disable: true

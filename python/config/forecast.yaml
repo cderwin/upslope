@@ -80,6 +80,24 @@
 #     d3: "" pacific-northwest, wa_ washington
 #     d4: "" pacific-northwest-hr, ww_ western-washington. d4 runs to hour 72, and intcld, olr, fzlt
 #         and fzlc exist only on its full map.
+#
+# stations      Weather station observations (upslope/stations/; `upslope stations-loop` reads them every 15 minutes
+#               and stores them in the private bucket; /obs serves them):
+#   variables   The observed variables stored, by id: every network's stations are stored and served in these.
+#     name, units  Display name; units values are stored and served in (as for `variables` above).
+#     kind      instant (the default), or sum / mean / max over the hour ending at each observation.
+#     forecast  The forecast variable it compares with (one of `variables` above).
+#     valid     [min, max]: values outside are kept but flagged `range` (left out of summaries).
+#   networks    Networks of stations, by id; the id prefixes its stations' ids (nwac-28, snotel-679-wa):
+#     name, attribution, url  Display name, credit served with its data, and where to read about it.
+#     source    {kind: snowobs, source: <snowobs source, e.g. nwac>} (api.snowobs.com; needs SNOWOBS_TOKEN), or
+#               {kind: awdb, network: <AWDB network code, e.g. SNTL>} (NRCS AWDB REST, every state).
+#     lookback_hours  How far back each check reads, picking up late and revised values (default 6).
+#     variables Observed variable -> upstream field: a name, or {field: <name>, derive: increments} for hourly
+#               amounts from a gauge's running total. Units come from the upstream and are converted.
+#   views       Composite stations, by id: sensors of several stations shown as one (e.g. a sheltered site's snow and
+#               a ridge's wind). sensors: [{station, label, variables}], variables defaulting to all the station's.
+#               A sensor is served as <variable>@<label, lowercased> and keeps its station's elevation.
 
 defaults:
   region: [-154, 35, -104, 64]
@@ -425,3 +443,123 @@ models:
         # at the 3-hourly times between, the total would leave out the 6-hour amount still to come
         - {id: accumulated-snowfall, hours: {first: 6, last: 264, step: 6}}
         - cloud-cover
+
+stations:
+  variables:
+    air_temperature: {name: Air temperature, units: degC, forecast: temperature_2m, valid: [-60, 50]}
+    relative_humidity: {name: Relative humidity, units: "%", forecast: relative_humidity_2m, valid: [0, 100]}
+    wind_speed: {name: Wind speed, units: m s-1, kind: mean, valid: [0, 90]}
+    wind_gust: {name: Wind gust, units: m s-1, kind: max, forecast: wind_gust_10m, valid: [0, 120]}
+    wind_direction: {name: Wind direction, units: degree, kind: mean, valid: [0, 360]}
+    precipitation: {name: Precipitation, units: mm, kind: sum, forecast: precipitation, valid: [0, 150]}
+    snow_depth: {name: Snow depth, units: m, forecast: snow_depth, valid: [0, 15]}
+    # NWAC's own 24-hour snowfall, as its stations report it (an interval board or the logger's calculation)
+    new_snow_24h: {name: 24-hour snowfall (station), units: m, valid: [0, 3]}
+    snow_water_equivalent: {name: Snow water equivalent, units: mm, valid: [0, 5000]}
+    shortwave_radiation: {name: Solar radiation, units: W m-2, kind: mean, forecast: shortwave_radiation, valid: [0, 1500]}
+    pressure: {name: Station pressure, units: hPa, valid: [500, 1100]}
+
+  networks:
+    nwac:
+      name: NWAC
+      attribution: Northwest Avalanche Center
+      url: https://nwac.us/weatherdata/
+      source: {kind: snowobs, source: nwac}
+      variables:
+        air_temperature: air_temp
+        relative_humidity: relative_humidity
+        wind_speed: wind_speed
+        wind_gust: wind_gust
+        wind_direction: wind_direction
+        precipitation: precip_accum_one_hour
+        snow_depth: snow_depth
+        new_snow_24h: snow_depth_24h
+        shortwave_radiation: solar_radiation
+        pressure: pressure
+    snotel:
+      name: SNOTEL
+      attribution: USDA NRCS National Water and Climate Center
+      url: https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-climate-monitoring-predictive-tools
+      source: {kind: awdb, network: SNTL}
+      variables:
+        air_temperature: TOBS
+        relative_humidity: RHUMV
+        wind_speed: WSPDV
+        wind_gust: WSPDX
+        wind_direction: WDIRV
+        precipitation: {field: PREC, derive: increments}
+        snow_depth: SNWD
+        snow_water_equivalent: WTEQ
+        shortwave_radiation: SRADV
+
+  # NWAC's sites, each a sheltered study plot (snow, precipitation) with its ridge-top wind station
+  views:
+    alpental:
+      name: Alpental
+      sensors:
+        - {station: nwac-1, label: Base}
+        - {station: nwac-2, label: Mid, variables: [air_temperature, relative_humidity, snow_depth]}
+        - {station: nwac-3, label: Summit, variables: [air_temperature, relative_humidity, wind_speed, wind_gust, wind_direction]}
+    crystal:
+      name: Crystal Mountain
+      sensors:
+        - {station: nwac-28, label: Base}
+        - {station: nwac-27, label: Green Valley, variables: [air_temperature, snow_depth]}
+        - {station: nwac-29, label: Summit, variables: [air_temperature, relative_humidity, wind_speed, wind_gust, wind_direction]}
+    mission-ridge:
+      name: Mission Ridge
+      sensors:
+        - {station: nwac-26, label: Mid}
+        - {station: nwac-25, label: Summit, variables: [air_temperature, relative_humidity, wind_speed, wind_gust, wind_direction]}
+    mt-baker:
+      name: Mt. Baker
+      sensors:
+        - {station: nwac-5, label: Heather Meadows}
+        - {station: nwac-6, label: Pan Dome, variables: [air_temperature, relative_humidity, wind_speed, wind_gust, wind_direction]}
+    mt-hood-meadows:
+      name: Mt. Hood Meadows
+      sensors:
+        - {station: nwac-43, label: Base}
+        - {station: nwac-41, label: Cascade Express, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    paradise:
+      name: Paradise
+      sensors:
+        - {station: nwac-35, label: Paradise, variables: [air_temperature, relative_humidity, precipitation, snow_depth, new_snow_24h]}
+        - {station: nwac-36, label: Wind, variables: [wind_speed, wind_gust, wind_direction]}
+        - {station: nwac-34, label: Camp Muir, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    chinook-pass:
+      name: Chinook Pass
+      sensors:
+        - {station: nwac-33, label: Base}
+        - {station: nwac-32, label: Summit, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    snoqualmie-pass:
+      name: Snoqualmie Pass
+      sensors:
+        - {station: nwac-21, label: Pass}
+        - {station: nwac-22, label: Dodge Ridge, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    stevens-pass:
+      name: Stevens Pass
+      sensors:
+        - {station: nwac-13, label: Schmidt Haus}
+        - {station: nwac-50, label: Brooks, variables: [air_temperature, precipitation, snow_depth, new_snow_24h]}
+        - {station: nwac-18, label: Tye Mill, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    sunrise:
+      name: Sunrise
+      sensors:
+        - {station: nwac-31, label: Base}
+        - {station: nwac-30, label: Upper, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    timberline:
+      name: Timberline
+      sensors:
+        - {station: nwac-44, label: Lodge}
+        - {station: nwac-45, label: Magic Mile, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    washington-pass:
+      name: Washington Pass
+      sensors:
+        - {station: nwac-8, label: Base}
+        - {station: nwac-9, label: Upper, variables: [air_temperature, wind_speed, wind_gust, wind_direction]}
+    white-pass:
+      name: White Pass
+      sensors:
+        - {station: nwac-39, label: Upper}
+        - {station: nwac-49, label: Pigtail Peak, variables: [wind_speed, wind_gust, wind_direction]}

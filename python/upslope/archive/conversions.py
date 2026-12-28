@@ -25,7 +25,14 @@ _UNIT_ALIASES = {
     "W m-2": "W m-2", "W/m²": "W m-2", "W s m-2": "W s m-2", "J m-2": "W s m-2",
     "Pa": "Pa", "hPa": "hPa",
     "m": "m", "cm": "cm",
-    "degree": "degree", "°": "degree",
+    "degree": "degree", "°": "degree", "degrees": "degree",
+    # weather stations' US units (snowobs and NRCS AWDB spellings)
+    "degF": "degF", "fahrenheit": "degF",
+    "in": "in", "inches": "in",
+    "mph": "mph",
+    "mbar": "hPa", "millibar": "hPa", "mb": "hPa",
+    "pct": "%",
+    "watt/m2": "W m-2", "W/m**2": "W m-2",
 }
 # (from, to) -> conversion, besides leaving a value as it is when the units are the same
 _CONVERSIONS: dict[tuple[str, str], Callable[[np.ndarray], np.ndarray]] = {
@@ -35,6 +42,11 @@ _CONVERSIONS: dict[tuple[str, str], Callable[[np.ndarray], np.ndarray]] = {
     ("Pa", "hPa"): lambda v: v / 100,
     ("cm", "m"): lambda v: v / 100,
     ("1", "%"): lambda v: v * 100,
+    ("degF", "degC"): lambda v: (v - 32) * 5 / 9,
+    ("in", "mm"): lambda v: v * 25.4,
+    ("in", "m"): lambda v: v * 0.0254,
+    ("cm", "mm"): lambda v: v * 10,
+    ("mph", "m s-1"): lambda v: v * 0.44704,
 }
 # Units a standard variable may be stored in
 UNITS = frozenset({"degC", "m s-1", "mm", "%", "1", "W m-2", "hPa", "m", "degree"})

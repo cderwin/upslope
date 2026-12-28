@@ -1,0 +1,56 @@
+[
+ {
+  "stationTriplet": "679:WA:SNTL",
+  "stationId": "679",
+  "stateCode": "WA",
+  "networkCode": "SNTL",
+  "name": "Paradise",
+  "dcoCode": "OR",
+  "countyName": "Pierce",
+  "huc": "171100150104",
+  "elevation": 5150.0,
+  "latitude": 46.78266,
+  "longitude": -121.74767,
+  "dataTimeZone": -8.0,
+  "shefId": "AFSW1",
+  "operator": "NRCS",
+  "beginDate": "1979-10-01 00:00",
+  "endDate": "2100-01-01 00:00",
+  "associatedHucs": [
+   "170800040103",
+   "170800040203",
+   "170800040204",
+   "171100150101",
+   "171100150103"
+  ]
+ },
+ {
+  "stationTriplet": "1267:AK:SNTL",
+  "stationId": "1267",
+  "stateCode": "AK",
+  "networkCode": "SNTL",
+  "name": "Alexander Lake",
+  "dcoCode": "AK",
+  "countyName": "Matanuska-Susitna",
+  "huc": "190205051106",
+  "elevation": 170.0,
+  "latitude": 61.7493,
+  "longitude": -150.89199,
+  "dataTimeZone": -9.0,
+  "shefId": "ALXA2",
+  "operator": "NRCS",
+  "beginDate": "2014-08-28 00:00",
+  "endDate": "2100-01-01 00:00",
+  "associatedHucs": [
+   "190205042005",
+   "190205042006",
+   "190205051101",
+   "190205051102",
+   "190205051103",
+   "190205051104",
+   "190205051105",
+   "190205051107",
+   "190205051109"
+  ]
+ }
+]

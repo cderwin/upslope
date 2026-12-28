@@ -38,6 +38,10 @@ dynamical.org, Open-Meteo     UW WRF plots (GIF) + annotations (control points)
   Lambert-conformal transform per map type, fitted from the published control
   points. It shares only the buckets with the server, and records its health in
   `forecasts/status.json`, which `/fx/status` reports.
+- **Stations** (`upslope/stations/`, `upslope stations-loop`): weather station observations (NWAC's stations
+  through the snowobs API, every SNOTEL station through NRCS AWDB), read every 15 minutes, normalized to one set
+  of variables and units and stored hourly as Parquet in the private bucket. It runs beside the sync on the sync
+  machine, under `upslope loops`, each in its own process.
 - **Server** (`upslope/server/`): a Litestar process that serves the API and webapp.
 - **Annotations** (`upslope/annotation_service.py`, `upslope/clients/annotations.py`):
   a versioned draft/publish workflow stored in S3, edited through the admin API
