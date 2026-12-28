@@ -30,11 +30,15 @@ primary_region = "sjc"
 #   archive/ in the private bucket and draws their maps into forecasts/ in the public one (PUBLIC_BUCKET_NAME),
 #   which browsers read directly at PUBLIC_DATA_URL. Exactly one may run (two would race on indexes, manifests
 #   and retention), so deploys pass --ha=false; Fly keeps a standby that starts only if it fails.
+#   The same machine also reads weather stations' observations every 15 minutes into observations/ in the private
+#   bucket (stations-loop; needs the SNOWOBS_TOKEN secret for NWAC's stations).
 # They share only storage: the sync writes forecasts/status.json, which /fx/status reports.
 [processes]
   web = "upslope serve"
   # also checks once at startup, so a deploy that changes the config syncs it right away
-  sync = "upslope sync-loop --run-immediately"
+  # `upslope loops` runs the model sync (sync-loop) and the station observations (stations-loop) side by side, each in
+  # its own process, restarting either if it exits
+  sync = "upslope loops --run-immediately"
 
 [http_service]
   processes = ["web"]
