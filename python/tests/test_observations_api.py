@@ -11,7 +11,7 @@ from upslope.clients.observations import ObservationStore, split_days
 from upslope.cli import DEFAULT_CONFIG
 from upslope.config import ForecastConfig, StationsConfig
 from upslope.server.app import create_app
-from upslope.server.observations import ObservationsCache, parse_time
+from upslope.server.observations import COLD_REVALIDATE, ObservationsCache, parse_time
 from upslope.stations.normalize import SCHEMA
 from upslope.stations.query import DayIndex, Series, build_series, hourly_axis, parts, summarize, views
 from upslope.stations.spec import Sensor, Station, StationCatalog
@@ -240,6 +240,33 @@ def test_older_days_are_read_on_request(memory_storage) -> None:
         return await cache.series(BASE, parts(BASE)[:1], old - HOUR, old)
 
     assert asyncio.run(run()).series["air_temperature"] == [None, 2.0]
+
+
+def test_older_days_in_memory_are_read_again_once_stale(memory_storage) -> None:
+    old = int(datetime(2026, 1, 1, 12, tzinfo=UTC).timestamp())
+    store = ObservationStore(memory_storage)
+
+    def write(value: float) -> None:
+        for day, part in split_days(table([("nwac-28", "air_temperature", old, value, None)])).items():
+            store.merge_day("nwac", day, part)
+
+    write(2.0)
+    store.write_catalog(StationCatalog([BASE], datetime.now(UTC)))
+    clock = [datetime.now(UTC)]
+    cache = ObservationsCache(store, STATIONS, now=lambda: clock[0])
+
+    async def read() -> float | None:
+        return (await cache.series(BASE, parts(BASE)[:1], old, old)).series["air_temperature"][0]
+
+    async def run() -> list[float | None]:
+        await cache.refresh()
+        first = await read()
+        write(3.0)  # a backfill revises the day
+        soon = await read()
+        clock[0] += COLD_REVALIDATE
+        return [first, soon, await read()]
+
+    assert asyncio.run(run()) == [2.0, 2.0, 3.0]
 
 
 def test_refresh_picks_up_new_values(memory_storage) -> None:

@@ -47,6 +47,9 @@ summary_converter = make_converter(omit_if_default=True)
 HOT_DAYS = 14
 # Older day files kept after a request reads them
 COLD_DAYS = 64
+# An older day file in memory is checked again (a conditional read) when a request needs it this long after it was
+# last read, so a backfill or a revision shows within one stations check
+COLD_REVALIDATE = timedelta(minutes=15)
 # Most hours one timeseries request may span
 MAX_HOURS = 31 * 24
 DEFAULT_HOURS = 72
@@ -91,7 +94,8 @@ class ObservationsCache:
         self._stations: dict[str, Station] = {}
         self._status: StationsStatus | None = None
         self._hot: dict[tuple[str, date], tuple[DayIndex | None, str | None]] = {}
-        self._cold: OrderedDict[tuple[str, date], DayIndex | None] = OrderedDict()
+        # (network, day) -> the day file (None if there isn't one), its ETag, and when it was last read
+        self._cold: OrderedDict[tuple[str, date], tuple[DayIndex | None, str | None, datetime]] = OrderedDict()
         self._summaries: dict[int, tuple[int, dict[str, dict[str, SensorSummary]]]] = {}
 
     # --- refreshing
@@ -167,11 +171,19 @@ class ObservationsCache:
         hot = self._hot.get((network, day))
         if hot is not None:
             return hot[0]
-        return self._cold.get((network, day))
+        cold = self._cold.get((network, day))
+        return cold[0] if cold is not None else None
 
     def _read_cold(self, network: str, day: date) -> None:
-        table, _ = self.store.read_day(network, day)
-        self._cold[(network, day)] = None if table is None else DayIndex(table)
+        key = (network, day)
+        index, etag, _ = self._cold.get(key, (None, None, None))
+        table, new_etag = self.store.read_day(network, day, if_none_match=etag)
+        if table is not None:
+            index = DayIndex(table)
+        elif new_etag is None:
+            index = None  # there's no such file (any more)
+        self._cold[key] = (index, new_etag, self.now())
+        self._cold.move_to_end(key)
         while len(self._cold) > COLD_DAYS:
             self._cold.popitem(last=False)
 
@@ -180,8 +192,10 @@ class ObservationsCache:
         times = hourly_axis(start, end)
         if len(times):
             wanted = {(p.network, day) for p in sensors for day in days_between(int(times[0]), int(times[-1]))}
+            stale_before = self.now() - COLD_REVALIDATE
             for network, day in sorted(wanted - set(self._hot)):
-                if (network, day) in self._cold:
+                cold = self._cold.get((network, day))
+                if cold is not None and cold[2] > stale_before:
                     self._cold.move_to_end((network, day))
                 else:
                     await asyncio.to_thread(self._read_cold, network, day)
