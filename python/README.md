@@ -610,3 +610,24 @@ row. A day's file is rewritten by every check that reads values on it, so today'
 days settle once the upstream stops revising them. Read one with `pyarrow.parquet.read_table`, or
 `just py-stations-once` to fill a local bucket.
 
+
+### Observations API
+
+The server answers `/obs` from memory: `ObservationsCache` (`upslope/server/observations.py`) holds the catalog,
+the stations loop's status and the last 14 days of every network's day files, refreshed every 60 seconds with
+ETags (today's and yesterday's every time, older days every tenth refresh, to pick up a backfill). Older days are
+read from storage when a request needs them, and the last 64 are kept. Values are in each variable's units (metric;
+see `/obs/variables`), and times are Unix seconds, as in point forecasts. Responses about the last two days are
+`Cache-Control: public, max-age=60`, and older ones `max-age=3600`.
+
+| Route | Answers |
+| --- | --- |
+| `GET /obs/variables` | `{variables: [{id, name, units, kind, forecast, valid}], networks: [{id, name, attribution, url}]}` |
+| `GET /obs/status` | The stations loop's `status.json` (above), or null before its first check |
+| `GET /obs/stations` | `{stations: [Station]}`: every station, then the views (`kind: view`, with `stations` and sensors `<variable>@<label>`, each carrying its `station`, `label` and `elevation_m`). Filters: `network` (comma-separated), `kind` (`station` or `view`), `bbox` (`west,south,east,north`), `q` (words that must all be in the id, name, region, network or operator), `active`. `format=geojson` gives a FeatureCollection of points |
+| `GET /obs/stations/{id}` | One station or view |
+| `GET /obs/latest` | `{generated_at, hours, stations: [{id, last_obs, summary: {<sensor>: {latest, latest_time, count, min, max, change, total}}}]}` over the last `hours` (1–168, default 24), for every station and view or those in `ids` / `network`. Flagged values are left out. Fields that don't apply are left out: instant variables have `min`, `max` and `change` (newest less oldest); `mean` ones `min` and `max`; `max` ones (gusts) `max`; `sum` ones (precipitation) `total` |
+| `GET /obs/stations/{id}/timeseries` | `{station, times, series: {<sensor>: [value or null per time]}, units: {<sensor>: units}, flags: {<sensor>: {<index>: reason}}, attribution: [...]}` from `start` to `end` (Unix seconds or ISO 8601; default the 72 hours to now), at most 31 days. `variables` picks sensors by sensor id or variable id. `format=csv` gives a column per sensor, `time` as ISO 8601 UTC, with the attribution in `X-Data-Attribution` |
+
+An unknown station is a 404, and a bad time or a range over 31 days is a 400. Without `stations` in the config,
+`/obs` answers 503.

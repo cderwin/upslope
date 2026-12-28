@@ -1,4 +1,4 @@
-"""Litestar app: healthcheck, forecast API, admin API and webapp frontend.
+"""Litestar app: healthcheck, forecast API, observations API, admin API and webapp frontend.
 
 Syncing model runs happens in a separate process (`upslope sync-loop`, see `upslope.sync.loop`), so it never
 competes with requests; the server only reads what it writes.
@@ -21,12 +21,14 @@ from upslope.archive.cache import ArchiveCache
 from upslope.cli import DEFAULT_CONFIG, PROJECT_BASE
 from upslope.clients.annotations import AnnotationStore
 from upslope.clients.forecasts import ForecastStore
+from upslope.clients.observations import ObservationStore
 from upslope.clients.storage import StorageClient
 from upslope.config import ForecastConfig
 from upslope.logging import configure_logging, get_logger
 from upslope.server.admin import AdminGeoregistrationController
 from upslope.server.forecast import ForecastController, StatusCache
 from upslope.server.frontend import create_frontend_router
+from upslope.server.observations import ObservationsCache, ObservationsController
 from upslope.server.point import PointController
 
 logger = get_logger(__name__)
@@ -105,6 +107,14 @@ def create_app(
             logger.exception("could not read forecast status at startup; will retry on request")
         refresher = asyncio.create_task(status.run_forever(), name="forecast-status-refresh")
         tasks = [refresher]
+        app.state.observations = None
+        if models.stations is not None:
+            observations = app.state.observations = ObservationsCache(ObservationStore(app.state.storage), models.stations)
+            try:
+                await observations.refresh()
+            except Exception:
+                logger.exception("could not read observations at startup; will retry on request")
+            tasks.append(asyncio.create_task(observations.run_forever(), name="observations-refresh"))
         app.state.archive_cache = None
         if archive_cache_dir is not None:
             # downloads in the background: the first requests wait for it briefly (ArchiveCache.ready_timeout)
@@ -121,9 +131,9 @@ def create_app(
                 with suppress(asyncio.CancelledError):
                     await task
 
-    route_handlers = [health, ForecastController, PointController, AdminGeoregistrationController]
+    route_handlers = [health, ForecastController, PointController, ObservationsController, AdminGeoregistrationController]
     if (webapp_dist / "index.html").is_file():
-        route_handlers.append(create_frontend_router(webapp_dist, reserved_prefixes=("fx", "health", "admin")))
+        route_handlers.append(create_frontend_router(webapp_dist, reserved_prefixes=("fx", "obs", "health", "admin")))
     else:
         logger.warning("no built webapp at %s; not serving the frontend (run `npm run build` in webapp/)", webapp_dist)
 
