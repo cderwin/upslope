@@ -97,6 +97,9 @@ class Supervisor:
             else:
                 self._processes[child.name] = process
                 logger.info("started %s (pid %d)", child.name, process.pid)
+                if self._stopping.is_set():
+                    # `stop` ran while this was starting, so it didn't signal it
+                    _signal(process, signal.SIGTERM)
                 code = await process.wait()
                 self._processes.pop(child.name, None)
             if self._stopping.is_set():

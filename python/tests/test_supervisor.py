@@ -62,3 +62,25 @@ def test_loops_run_each_loop_with_this_interpreter(tmp_path) -> None:
     assert child_argv("stations", config, False, 2, True) == [
         sys.executable, "-m", "upslope.cli.main", "stations-loop", "--config", str(config), "--verbose",
     ]
+
+
+def test_a_child_starting_while_stopping_is_still_stopped() -> None:
+    async def scenario() -> float:
+        spawning = asyncio.Event()
+        supervisor: Supervisor
+
+        async def slow_spawn(*argv: str) -> asyncio.subprocess.Process:
+            spawning.set()
+            await asyncio.sleep(0.2)  # stop() lands while this child is starting
+            return await asyncio.create_subprocess_exec(*argv)
+
+        supervisor = Supervisor([Child("late", SLEEPS)], stop_timeout=5, spawn=slow_spawn)
+        task = asyncio.create_task(supervisor.run())
+        await spawning.wait()
+        started = time.monotonic()
+        supervisor.stop()
+        await asyncio.wait_for(task, 10)
+        return time.monotonic() - started
+
+    # without the late SIGTERM, the sleeping child runs until it's killed at the 5 s timeout
+    assert asyncio.run(scenario()) < 2
