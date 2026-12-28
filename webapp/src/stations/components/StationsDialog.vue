@@ -15,7 +15,7 @@ import {
   STALE_SECONDS,
   timeseriesUrl,
 } from '../api'
-import { compass, firstSensor, formatValue, variableUnit } from '../display'
+import { compass, DAY_HOURS, firstSensor, formatValue, partialHours, variableUnit } from '../display'
 import type { Latest, Station, Timeseries, Variables } from '../types'
 import StationsOverview from './StationsOverview.vue'
 import StationTable from './StationTable.vue'
@@ -143,6 +143,8 @@ interface Chip {
   label: string
   value: string
   variable: string
+  /** Why the value is incomplete, if it is. */
+  note?: string
 }
 
 const chips = computed<Chip[]>(() => {
@@ -166,6 +168,10 @@ const chips = computed<Chip[]>(() => {
   }
   const precip = read('precipitation')
   add('precipitation', '24 h precip', shown(precip?.stats.total, precip))
+  const precipHours = partialHours(precip?.stats)
+  if (precipHours !== undefined && out.at(-1)?.variable === 'precipitation') {
+    out[out.length - 1].note = `Only ${precipHours} of the ${DAY_HOURS} hours reported`
+  }
   const depth = read('snow_depth')
   add('snow_depth', 'Snow depth', shown(depth?.stats.latest, depth))
   add('snow_depth', '24 h Δ snow', shown(depth?.stats.change, depth, true))
@@ -274,7 +280,9 @@ function message(e: unknown): string {
                 :class="{ active: highlight === chip.variable }"
               >
                 <div class="overline">{{ chip.label }}</div>
-                <div class="chip-value tnum">{{ chip.value }}</div>
+                <div class="chip-value tnum" :title="chip.note">
+                  {{ chip.value }}<span v-if="chip.note" class="partial">*</span>
+                </div>
               </div>
             </div>
 
@@ -360,6 +368,11 @@ function message(e: unknown): string {
 
 .chip.active {
   border-color: var(--up-accent);
+}
+
+.partial {
+  margin-left: 1px;
+  color: var(--up-warning);
 }
 
 .chip-value {

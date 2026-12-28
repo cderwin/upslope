@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { settings } from '@/settings/settings'
-import { columnValues, compass, formatValue, tableColumns, type Cell } from '../display'
+import { columnValues, compass, DAY_HOURS, formatValue, tableColumns, type Cell } from '../display'
 import type { ObservedVariable, Station, Timeseries } from '../types'
 
 /**
@@ -59,6 +59,7 @@ function text(columnIndex: number, cell: Cell): string {
 function title(columnIndex: number, cell: Cell): string | undefined {
   const column = columns.value[columnIndex]
   if (cell.flag) return `Flagged (${cell.flag}): outside the plausible range`
+  if (cell.hours !== undefined) return `Only ${cell.hours} of the ${DAY_HOURS} hours reported`
   if (column.sensor.variable === 'wind_direction' && cell.value !== null) return `${Math.round(cell.value)}°`
   return undefined
 }
@@ -73,62 +74,73 @@ function groupStart(columnIndex: number): boolean {
 }
 
 const highlighted = (variable: string) => props.highlight === variable
+
+/** Whether any shown 24-hour sum is partial (the table then explains its mark). */
+const anyPartial = computed(() =>
+  shown.value.some((row) => cells.value.some((column) => column[row.index].hours !== undefined)),
+)
 </script>
 
 <template>
-  <div class="table-responsive station-table">
-    <table class="table table-sm align-middle mb-0 small">
-      <thead>
-        <tr>
-          <th scope="col" rowspan="2" class="time-col">Time</th>
-          <th
-            v-for="group in groups"
-            :key="group.name"
-            scope="colgroup"
-            :colspan="group.columns.length"
-            class="text-center group"
-          >
-            {{ group.name }} <span v-if="group.unit" class="unit">{{ group.unit }}</span>
-          </th>
-        </tr>
-        <tr>
-          <th
-            v-for="(column, i) in columns"
-            :key="column.key"
-            scope="col"
-            class="text-end sub"
-            :class="{ 'group-start': groupStart(i), highlight: highlighted(column.sensor.variable) }"
-          >
-            <span class="d-block">{{ column.label }}</span>
-            <span v-if="column.where" class="where d-block">{{ column.where }}</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <template v-for="row in shown" :key="row.index">
-          <tr v-if="row.day" class="day">
-            <th scope="rowgroup" :colspan="columns.length + 1" class="overline">{{ row.day }}</th>
+  <div>
+    <div class="table-responsive station-table">
+      <table class="table table-sm align-middle mb-0 small">
+        <thead>
+          <tr>
+            <th scope="col" rowspan="2" class="time-col">Time</th>
+            <th
+              v-for="group in groups"
+              :key="group.name"
+              scope="colgroup"
+              :colspan="group.columns.length"
+              class="text-center group"
+            >
+              {{ group.name }} <span v-if="group.unit" class="unit">{{ group.unit }}</span>
+            </th>
           </tr>
           <tr>
-            <th scope="row" class="time-col tnum">{{ row.hour }}</th>
-            <td
+            <th
               v-for="(column, i) in columns"
               :key="column.key"
-              class="text-end tnum"
-              :class="{
-                'group-start': groupStart(i),
-                highlight: highlighted(column.sensor.variable),
-                flagged: cells[i][row.index].flag,
-                derived: column.value !== 'value',
-              }"
-              :title="title(i, cells[i][row.index])"
+              scope="col"
+              class="text-end sub"
+              :class="{ 'group-start': groupStart(i), highlight: highlighted(column.sensor.variable) }"
             >
-              {{ text(i, cells[i][row.index]) }}
-            </td>
+              <span class="d-block">{{ column.label }}</span>
+              <span v-if="column.where" class="where d-block">{{ column.where }}</span>
+            </th>
           </tr>
-        </template>
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          <template v-for="row in shown" :key="row.index">
+            <tr v-if="row.day" class="day">
+              <th scope="rowgroup" :colspan="columns.length + 1" class="overline">{{ row.day }}</th>
+            </tr>
+            <tr>
+              <th scope="row" class="time-col tnum">{{ row.hour }}</th>
+              <td
+                v-for="(column, i) in columns"
+                :key="column.key"
+                class="text-end tnum"
+                :class="{
+                  'group-start': groupStart(i),
+                  highlight: highlighted(column.sensor.variable),
+                  flagged: cells[i][row.index].flag,
+                  derived: column.value !== 'value',
+                }"
+                :title="title(i, cells[i][row.index])"
+              >
+                {{ text(i, cells[i][row.index])
+                }}<span v-if="cells[i][row.index].hours !== undefined" class="partial" aria-hidden="true">*</span>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <p v-if="anyPartial" class="small text-body-secondary mt-1 mb-0">
+      <span class="partial">*</span> Fewer than {{ DAY_HOURS }} hours reported: the total covers only those that were.
+    </p>
   </div>
 </template>
 
@@ -201,6 +213,11 @@ thead .time-col {
 
 .derived {
   color: var(--up-muted);
+}
+
+.partial {
+  margin-left: 1px;
+  color: var(--up-warning);
 }
 
 .flagged {

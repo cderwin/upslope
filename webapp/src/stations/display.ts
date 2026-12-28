@@ -1,6 +1,6 @@
 import type { Units } from '@/settings/settings'
 import { displayUnit, formatHeight, type DisplayUnit } from '@/pointForecast/units'
-import type { ObservedVariable, Sensor, Station, Timeseries } from './types'
+import type { ObservedVariable, Sensor, SensorSummary, Station, Timeseries } from './types'
 
 /**
  * How the stations dialog lays out observations: display units per variable, the hourly table's grouped columns
@@ -161,6 +161,18 @@ export interface Cell {
   value: number | null
   /** Why it looks wrong, if it does. */
   flag: string | null
+  /** A 24-hour sum missing some hours: how many it has. */
+  hours?: number
+}
+
+/** Hours a 24-hour sum needs to be whole. */
+export const DAY_HOURS = 24
+
+/** A 24-hour summary's total that's missing hours: how many it has (undefined when whole, or there's none). */
+export function partialHours(summary: SensorSummary | undefined): number | undefined {
+  if (summary?.total === undefined) return undefined
+  const hours = summary.count ?? 0
+  return hours < DAY_HOURS ? hours : undefined
 }
 
 /** Each column's value at each time (the series' order, oldest first). */
@@ -172,12 +184,17 @@ export function columnValues(column: Column, series: Timeseries): Cell[] {
     // the 24 hours ending at each hour; none until a full day has been loaded
     return values.map((_, i) => {
       if (i < 23) return { value: null, flag: null }
+      // hours missing or flagged leave a partial sum: still shown, but marked
       let total: number | null = null
+      let hours = 0
       for (let j = i - 23; j <= i; j++) {
         const value = values[j]
-        if (value !== null && flag(j) === null) total = (total ?? 0) + value
+        if (value !== null && flag(j) === null) {
+          total = (total ?? 0) + value
+          hours++
+        }
       }
-      return { value: total, flag: null }
+      return total !== null && hours < DAY_HOURS ? { value: total, flag: null, hours } : { value: total, flag: null }
     })
   }
   if (column.value === 'change24') {

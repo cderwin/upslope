@@ -301,6 +301,10 @@ mm, the rest as point forecasts show them).
   from the hourly values; values the server flags as out of range are struck
   through. **CSV** downloads the same hours.
 
+A 24-hour precipitation total missing some hours (in the table, the overview or
+the headline) is still shown, marked with an asterisk; hovering says how many
+of the 24 hours it has.
+
 The station picker (`src/components/StationPicker.vue`, shared with the
 soundings dialog) searches every station and site by name, region and network.
 

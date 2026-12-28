@@ -4,7 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { formatHeight } from '@/pointForecast/units'
 import { settings } from '@/settings/settings'
 import { agoSeconds, distanceMi, STALE_SECONDS } from '../api'
-import { compass, firstSensor, formatValue, variableUnit } from '../display'
+import { compass, DAY_HOURS, firstSensor, formatValue, partialHours, variableUnit } from '../display'
 import type { Latest, Network, SensorSummary, Station } from '../types'
 
 /**
@@ -30,13 +30,15 @@ interface Headline {
   read: (summary: SensorSummary) => number | undefined
   /** A change, shown signed. */
   signed?: boolean
+  /** A total, marked when hours are missing. */
+  sum?: boolean
 }
 
 const HEADLINES: Headline[] = [
   { key: 'temp', label: 'Temp', title: 'Latest air temperature', variable: 'air_temperature', read: (s) => s.latest },
   { key: 'low', label: 'Low', title: '24-hour low', variable: 'air_temperature', read: (s) => s.min },
   { key: 'high', label: 'High', title: '24-hour high', variable: 'air_temperature', read: (s) => s.max },
-  { key: 'precip', label: 'Precip', title: '24-hour precipitation', variable: 'precipitation', read: (s) => s.total },
+  { key: 'precip', label: 'Precip', title: '24-hour precipitation', variable: 'precipitation', read: (s) => s.total, sum: true },
   { key: 'depth', label: 'Snow Δ', title: 'Snow depth change over 24 hours', variable: 'snow_depth', read: (s) => s.change, signed: true },
   { key: 'new', label: 'New snow', title: "24-hour snowfall, as the station reports it (NWAC's)", variable: 'new_snow_24h', read: (s) => s.latest },
   { key: 'swe', label: 'SWE Δ', title: 'Snow water equivalent change over 24 hours', variable: 'snow_water_equivalent', read: (s) => s.change, signed: true },
@@ -47,6 +49,8 @@ interface Row {
   station: Station
   distance: number
   values: Record<string, number | null>
+  /** Headline -> how many hours its partial total has. */
+  partial: Record<string, number>
   /** Wind direction now, beside the gust. */
   direction: number | null
   lastObs: number | null
@@ -59,9 +63,12 @@ const rows = computed<Row[]>(() =>
   props.stations.map((station) => {
     const summary = summaries.value.get(station.id)?.summary ?? {}
     const values: Record<string, number | null> = {}
+    const partial: Record<string, number> = {}
     for (const headline of HEADLINES) {
       const sensor = firstSensor(station, headline.variable)
       values[headline.key] = sensor ? (headline.read(summary[sensor.id] ?? {}) ?? null) : null
+      const hours = sensor && headline.sum ? partialHours(summary[sensor.id]) : undefined
+      if (hours !== undefined) partial[headline.key] = hours
     }
     const direction = firstSensor(station, 'wind_direction')
     const lastObs = summaries.value.get(station.id)?.last_obs ?? station.last_obs
@@ -69,6 +76,7 @@ const rows = computed<Row[]>(() =>
       station,
       distance: distanceMi(props.center, station),
       values,
+      partial,
       direction: direction ? (summary[direction.id]?.latest ?? null) : null,
       lastObs,
       stale: lastObs === null || props.latest.generated_at - lastObs > STALE_SECONDS,
@@ -261,10 +269,15 @@ function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
                 v-if="row.values[headline.key] !== null"
                 type="button"
                 class="value"
-                :title="`${headline.title}: open ${row.station.name}`"
+                :title="
+                  row.partial[headline.key] !== undefined
+                    ? `${headline.title}, from only ${row.partial[headline.key]} of the ${DAY_HOURS} hours: open ${row.station.name}`
+                    : `${headline.title}: open ${row.station.name}`
+                "
                 @click="emit('open', row.station.id, headline.variable)"
               >
-                {{ show(row, headline) }}
+                {{ show(row, headline)
+                }}<span v-if="row.partial[headline.key] !== undefined" class="partial" aria-hidden="true">*</span>
                 <span v-if="headline.key === 'gust' && row.direction !== null" class="unit">{{ compass(row.direction) }}</span>
               </button>
               <span v-else-if="firstSensor(row.station, headline.variable)" class="text-body-secondary">—</span>
@@ -349,6 +362,11 @@ thead .station-col {
 .value:hover {
   color: var(--up-link);
   text-decoration: underline;
+}
+
+.partial {
+  margin-left: 1px;
+  color: var(--up-warning);
 }
 
 .meta,
