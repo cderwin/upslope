@@ -40,13 +40,18 @@ const system = computed(() => settings.units)
 const stationId = computed(() => props.selection.split(':')[0] || null)
 const highlight = computed(() => props.selection.split(':')[1] || null)
 
-// --- the catalog and every station's summary, loaded the first time the dialog opens
+// --- the catalog and every station's summary: loaded on opening, and again every REFRESH_MS while open (the stations
+// loop checks every 15 minutes) or on reopening once they're that old
 
 const variables = ref<Variables | null>(null)
 const stations = ref<Station[]>([])
 const latest = ref<Latest | null>(null)
 const loadError = ref('')
 let loadRequest: AbortController | null = null
+
+const REFRESH_MS = 5 * 60_000
+/** When the catalog and summaries were last loaded (ms), or 0. */
+let loadedAt = 0
 
 async function load() {
   loadRequest?.abort()
@@ -61,12 +66,15 @@ async function load() {
     variables.value = v
     stations.value = s
     latest.value = l
+    loadedAt = Date.now()
   } catch (e) {
-    if (!request.signal.aborted) loadError.value = message(e)
+    if (request.signal.aborted) return
+    // a failed refresh keeps showing what was loaded; it's tried again at the next one
+    if (latest.value) console.warn('could not refresh the weather stations', e)
+    else loadError.value = message(e)
   }
 }
 
-watch(open, (isOpen) => isOpen && !latest.value && void load(), { immediate: true })
 
 const station = computed(() => stations.value.find((s) => s.id === stationId.value) ?? null)
 const unknownStation = computed(() => stations.value.length > 0 && stationId.value !== null && !station.value)
@@ -126,10 +134,30 @@ async function loadSeries() {
   }
 }
 
-watch([station, rangeHours], ([next], [previous]) => {
-  if (next?.id !== previous?.id) series.value = null
+// by id: a refresh replaces the station objects, and reloads the series itself
+watch([() => station.value?.id, rangeHours], ([next], [previous]) => {
+  if (next !== previous) series.value = null
   void loadSeries()
 })
+
+/** Load everything shown again: the summaries and, on a station, its hours. */
+function refresh() {
+  void load()
+  void loadSeries()
+}
+
+let timer: ReturnType<typeof setInterval> | null = null
+watch(
+  open,
+  (isOpen) => {
+    if (timer !== null) clearInterval(timer)
+    timer = null
+    if (!isOpen) return
+    if (Date.now() - loadedAt >= REFRESH_MS) refresh()
+    timer = setInterval(refresh, REFRESH_MS)
+  },
+  { immediate: true },
+)
 
 const csvUrl = computed(() =>
   station.value && window.value ? timeseriesUrl(station.value.id, window.value.start, window.value.end, 'csv') : null,
@@ -204,6 +232,7 @@ function openStation(id: string, variable: string | null) {
 }
 
 onBeforeUnmount(() => {
+  if (timer !== null) clearInterval(timer)
   loadRequest?.abort()
   seriesRequest?.abort()
 })

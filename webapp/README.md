@@ -305,6 +305,9 @@ A 24-hour precipitation total missing some hours (in the table, the overview or
 the headline) is still shown, marked with an asterisk; hovering says how many
 of the 24 hours it has.
 
+While the dialog is open it loads everything again every 5 minutes (the
+stations loop checks every 15), and on reopening once what it has is that old.
+
 The station picker (`src/components/StationPicker.vue`, shared with the
 soundings dialog) searches every station and site by name, region and network.
 
