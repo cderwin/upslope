@@ -414,6 +414,16 @@ function updateMarker(at: LngLat | null) {
 
 watch(pinAt, (at) => updateMarker(at))
 
+/** The zoom a point is shown at (closer, if the map already is): a station's dot among its neighbours. */
+const FLY_TO_ZOOM = 11
+
+/** Fly to a point, e.g. a station from its dialog. */
+function flyTo(lngLat: LngLat) {
+  map?.flyTo({ center: lngLat, zoom: Math.max(map.getZoom(), FLY_TO_ZOOM) })
+}
+
+defineExpose({ flyTo })
+
 onMounted(() => {
   registerProtocol()
   map = new maplibregl.Map({

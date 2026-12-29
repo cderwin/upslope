@@ -297,7 +297,9 @@ mm, the rest as point forecasts show them).
   peak gust with the wind's direction, and how long ago it reported (stale after
   three hours). It filters by name and network; a value opens the station with
   its columns highlighted (`?stations=<id>:<variable>`).
-- **`?stations=<id>`**: the station's headline values, then its hourly table
+- **`?stations=<id>`**: the station's network, elevation and coordinates (a
+  link that closes the dialog, flies the map to the station and turns the
+  stations on), its headline values, then its hourly table
   (`/obs/stations/<id>/timeseries`) over 24 hours, 3 days or 7 days, newest
   first, with like columns grouped (temperature, RH, wind, precipitation, snow,
   SWE…) and, for a site, a column per station. Hours are in the station's time
