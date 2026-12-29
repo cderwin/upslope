@@ -14,10 +14,10 @@ import yaml
 from upslope.archive.conversions import convert_units
 from upslope.cli import DEFAULT_CONFIG
 from upslope.clients.observations import ObservationStore, merge, split_days
-from upslope.config import ConfigError, ForecastConfig, StationsConfig
+from upslope.config import AwdbSourceConfig, ConfigError, ForecastConfig, StationsConfig
 from upslope.stations.loop import StationsLoop
 from upslope.stations.normalize import SCHEMA, increments, normalize, station_id
-from upslope.stations.sources import UpstreamStation, UpstreamValue, build_source
+from upslope.stations.sources import ListedStation, StationListing, UpstreamStation, UpstreamValue, build_source
 from upslope.stations.sources.awdb import AwdbSource
 from upslope.stations.sources.snowobs import SnowobsError, SnowobsSource
 
@@ -107,12 +107,15 @@ def test_snowobs_lists_its_sources_stations_and_reads_records() -> None:
     async def run():
         async with mock_client(handler) as client:
             source = SnowobsSource(client, "secret", "nwac")
-            stations = await source.stations()
-            values = await source.observations(stations, ["air_temp", "snow_depth"], NOW - timedelta(hours=6), NOW)
-            return stations, values
+            listing = await source.stations()
+            values = await source.observations(listing.stations, ["air_temp", "snow_depth"], NOW - timedelta(hours=6), NOW)
+            return listing, values
 
-    stations, values = asyncio.run(run())
-    assert [s.upstream_id for s in stations] == ["28", "29", "45"]  # the snotel entry is another source's
+    listing, values = asyncio.run(run())
+    stations = listing.stations
+    assert [s.upstream_id for s in stations] == ["28", "29", "45"]
+    # the snotel entry is another source's: an AWDB station the token tracks too
+    assert listing.elsewhere == [ListedStation(AwdbSourceConfig(network="SNTL"), "1011:WA:SNTL")]
     crystal = stations[0]
     assert (crystal.name, crystal.elevation_m, crystal.region, crystal.operator) == ("Crystal Base", 1383.8, "WA", "Crystal Mt. Ski Area")
     timeseries = requests[1].url.params
@@ -167,7 +170,7 @@ def test_awdb_batches_stations_and_reads_local_standard_time() -> None:
     async def run():
         async with mock_client(handler) as client:
             source = AwdbSource(client, "SNTL")
-            stations = await source.stations()
+            stations = (await source.stations()).stations
             window = (datetime(2026, 12, 27, 14, tzinfo=UTC), datetime(2026, 12, 28, 14, tzinfo=UTC))
             return stations, await source.observations(stations, ["PREC", "SNWD", "TOBS", "WTEQ"], *window)
 
@@ -298,16 +301,23 @@ def test_days_are_stored_apart(memory_storage) -> None:
 
 
 class FakeSource:
-    def __init__(self, stations: list[UpstreamStation], values: list[UpstreamValue] | None = None, error: Exception | None = None):
+    def __init__(
+        self,
+        stations: list[UpstreamStation],
+        values: list[UpstreamValue] | None = None,
+        error: Exception | None = None,
+        elsewhere: list[ListedStation] | None = None,
+    ):
         self._stations = stations
         self.values = values or []
         self.error = error
+        self.elsewhere = elsewhere or []
         self.windows: list[tuple[datetime, datetime]] = []
 
-    async def stations(self) -> list[UpstreamStation]:
+    async def stations(self) -> StationListing:
         if self.error:
             raise self.error
-        return self._stations
+        return StationListing(self._stations, self.elsewhere)
 
     async def observations(self, stations: Sequence[UpstreamStation], fields: Sequence[str], start: datetime, end: datetime):
         self.windows.append((start, end))
@@ -382,6 +392,24 @@ def test_quiet_sensors_and_dropped_stations_stay_in_the_catalog(memory_storage, 
     catalog = {s.id: s for s in later.catalog.stations}
     assert [x.id for x in catalog["nwac-28"].sensors] == ["air_temperature"]
     assert catalog["nwac-28"].active and not catalog["nwac-29"].active
+
+
+def test_stations_another_network_lists_are_marked_until_it_stops(memory_storage, stations_config) -> None:
+    sntl = AwdbSourceConfig(network="SNTL")
+    snotel = FakeSource([station("679:WA:SNTL"), station("1011:WA:SNTL")])
+    nwac = FakeSource([station("28")], elsewhere=[ListedStation(sntl, "1011:WA:SNTL")])
+    loop = loop_with(memory_storage, stations_config, {"nwac": nwac, "snotel": snotel})
+    asyncio.run(loop.run_check())  # the first check: NWAC's list is read before SNOTEL's stations are in
+    assert loop.catalog is not None
+    assert {s.id: s.listed_by for s in loop.catalog.stations} == {
+        "nwac-28": [], "snotel-679-wa": [], "snotel-1011-wa": ["nwac"],
+    }
+    # SNOTEL's own check keeps the mark; NWAC's next list, without the station, drops it
+    asyncio.run(loop.run_check(["snotel"]))
+    assert {s.id: s.listed_by for s in loop.catalog.stations}["snotel-1011-wa"] == ["nwac"]
+    nwac.elsewhere = []
+    asyncio.run(loop.run_check(["nwac"]))
+    assert {s.id: s.listed_by for s in loop.catalog.stations}["snotel-1011-wa"] == []
 
 
 def test_a_backfill_reads_further_back(memory_storage, stations_config) -> None:

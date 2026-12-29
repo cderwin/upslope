@@ -60,6 +60,7 @@ class Station:
         active: Whether the upstream lists it as active.
         last_obs: Unix seconds of its newest stored observation; None before it has one.
         stations: For a view: the stations its sensors come from.
+        listed_by: Other networks whose upstream lists it too, e.g. `["nwac"]` for a SNOTEL station NWAC uses.
     """
 
     id: str
@@ -78,6 +79,7 @@ class Station:
     active: bool = True
     last_obs: int | None = None
     stations: list[str] = field(factory=list)
+    listed_by: list[str] = field(factory=list)
 
 
 @define
