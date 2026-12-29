@@ -10,8 +10,9 @@ from datetime import UTC, datetime
 
 import httpx
 
+from upslope.config import AwdbSourceConfig
 from upslope.logging import get_logger
-from upslope.stations.sources import UpstreamStation, UpstreamValue
+from upslope.stations.sources import ListedStation, StationListing, UpstreamStation, UpstreamValue
 
 logger = get_logger(__name__)
 
@@ -56,9 +57,13 @@ class SnowobsSource:
             raise SnowobsError(f"snowobs {path}: HTTP {response.status_code}")
         return response.json()
 
-    async def stations(self) -> list[UpstreamStation]:
+    async def stations(self) -> StationListing:
         data = await self._get("station/data/current/", {"units": "default"})
-        return [_station(entry) for entry in data.get("STATION") or () if entry.get("source") == self._source]
+        entries = data.get("STATION") or ()
+        return StationListing(
+            stations=[_station(entry) for entry in entries if entry.get("source") == self._source],
+            elsewhere=[listed for entry in entries if (listed := _listed(entry)) is not None],
+        )
 
     async def observations(
         self, stations: Sequence[UpstreamStation], fields: Sequence[str], start: datetime, end: datetime
@@ -114,6 +119,18 @@ def _station(entry: dict) -> UpstreamStation:
         operator=meta.get("weather_station_partner"),
         active=meta.get("status", "ACTIVE") != "INACTIVE",
     )
+
+
+def _listed(entry: dict) -> ListedStation | None:
+    """Another source's station the token tracks too, when we know its upstream: snowobs' `snotel` entries are NRCS
+    AWDB stations, named by their triplet's parts in `meta`."""
+    if entry.get("source") != "snotel":
+        return None
+    meta = entry.get("meta") or {}
+    number, state, code = meta.get("stationid"), meta.get("statecode"), meta.get("networkcode")
+    if not (number and state and code):
+        return None
+    return ListedStation(AwdbSourceConfig(network=str(code)), f"{number}:{state}:{code}")
 
 
 def _timestamp(time: datetime) -> str:

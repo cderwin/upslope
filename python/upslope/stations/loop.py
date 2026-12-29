@@ -19,7 +19,7 @@ from upslope.config import Network, StationsConfig
 from upslope.logging import get_logger, log_context
 from upslope.schedule import run_on_schedule, seconds_until_next
 from upslope.stations.normalize import normalize, station_id
-from upslope.stations.sources import StationSource, UpstreamStation
+from upslope.stations.sources import ListedStation, StationSource, UpstreamStation
 from upslope.stations.spec import NetworkStatus, Sensor, Station, StationCatalog, StationsStatus
 
 logger = get_logger(__name__)
@@ -31,11 +31,13 @@ NETWORK_TIMEOUT = timedelta(minutes=10)
 
 @define
 class NetworkResult:
-    """What a network's check found: its stations, and the values stored (all of the touched days)."""
+    """What a network's check found: its stations (and other networks' its upstream lists), and the values stored (all
+    of the touched days)."""
 
     stations: list[UpstreamStation]
     stored: pa.Table
     values: int
+    elsewhere: list[ListedStation] = field(factory=list)
 
 
 @define
@@ -98,12 +100,14 @@ class StationsLoop:
             previous = {s.id: s for s in self.status.networks} if self.status else {}
             catalog = self.catalog.stations if self.catalog else []
             statuses = dict(previous)
+            listings: list[tuple[Network, NetworkResult]] = []
             for network, (status, result) in zip(chosen, results, strict=True):
                 last = previous.get(network.id)
                 if status.state == "ok":
                     status = evolve(status, last_success_at=status.checked_at)
                     if result is not None:
                         catalog = update_catalog(catalog, network, self.config, result)
+                        listings.append((network, result))
                 else:
                     status = evolve(
                         status,
@@ -111,6 +115,9 @@ class StationsLoop:
                         consecutive_failures=(last.consecutive_failures if last else 0) + 1,
                     )
                 statuses[network.id] = status
+            # once every network's stations are in, so a station new to the catalog is marked in the same check
+            for network, result in listings:
+                catalog = mark_listed(catalog, network, self.config, result)
             finished = self.now()
             self.catalog = written_catalog = StationCatalog(stations=catalog, updated_at=finished)
             order = [n.id for n in self.config.networks]
@@ -149,7 +156,8 @@ class StationsLoop:
 
     async def _read_network(self, network: Network, end: datetime, lookback: timedelta | None) -> NetworkResult:
         source = self.sources[network.id]
-        stations = await source.stations()
+        listing = await source.stations()
+        stations = listing.stations
         start = end - (lookback or timedelta(hours=network.lookback_hours))
         fields = sorted({f.field for f in network.variables.values()})
         values = await source.observations(stations, fields, start, end)
@@ -158,7 +166,7 @@ class StationsLoop:
         for day, rows in sorted(split_days(table).items()):
             stored.append(await asyncio.to_thread(self.store.merge_day, network.id, day, rows))
         merged = pa.concat_tables(stored) if stored else table
-        return NetworkResult(stations=stations, stored=merged, values=table.num_rows)
+        return NetworkResult(stations=stations, stored=merged, values=table.num_rows, elsewhere=listing.elsewhere)
 
     async def _read[T](self, read: Callable[[], T], what: str) -> T | None:
         try:
@@ -180,7 +188,8 @@ def update_catalog(
     """The catalog with a network's stations as its upstream now lists them.
 
     Sensors are those seen in the stored days plus those the catalog had, so a station keeps a sensor that's quiet
-    for a while. A station the upstream no longer lists stays, inactive, so its history can still be read.
+    for a while. A station the upstream no longer lists stays, inactive, so its history can still be read. Stations
+    keep their `listed_by` (see `mark_listed`).
     """
     previous = {station.id: station for station in catalog if station.network == network.id}
     seen: dict[str, set[str]] = {}
@@ -227,6 +236,7 @@ def update_catalog(
             operator=upstream.operator,
             active=upstream.active,
             last_obs=last_obs,
+            listed_by=before.listed_by if before else [],
         )
     for sid, before in previous.items():
         if sid not in stations:
@@ -235,6 +245,25 @@ def update_catalog(
     order = {n.id: i for i, n in enumerate(config.networks)}
     merged = others + sorted(stations.values(), key=lambda s: s.id)
     return sorted(merged, key=lambda s: (order.get(s.network or "", len(order)), _natural(s.id)))
+
+
+def mark_listed(catalog: list[Station], network: Network, config: StationsConfig, result: NetworkResult) -> list[Station]:
+    """The catalog with other networks' stations that a network's upstream lists marked `listed_by` it, and those it
+    no longer lists unmarked."""
+    listed = {
+        station_id(other.id, ref.upstream_id)
+        for ref in result.elsewhere
+        for other in config.networks
+        if other.source == ref.source and other.id != network.id
+    }
+
+    def mark(station: Station) -> Station:
+        if station.network == network.id:
+            return station
+        networks = [n for n in station.listed_by if n != network.id] + ([network.id] if station.id in listed else [])
+        return station if networks == station.listed_by else evolve(station, listed_by=networks)
+
+    return [mark(station) for station in catalog]
 
 
 def _natural(text: str) -> list[object]:

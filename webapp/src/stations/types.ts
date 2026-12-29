@@ -63,6 +63,8 @@ export interface Station {
   last_obs: number | null
   /** A view's stations. */
   stations: string[]
+  /** Other networks whose upstream lists it too: `['nwac']` for a SNOTEL station NWAC uses. */
+  listed_by: string[]
 }
 
 /** A sensor's values over the summary's window; fields that don't apply to its variable are left out. */

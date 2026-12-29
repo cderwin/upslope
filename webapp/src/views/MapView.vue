@@ -34,7 +34,7 @@ import type { ForecastLayer, ForecastStatus, LngLat, RunRef } from '@/forecast/t
 import { usePlayback } from '@/forecast/usePlayback'
 import { adminToken } from '@/admin/token'
 import { useAnnotationStore } from '@/annotation/store'
-import { openSettings, setStationsOverlay, settings } from '@/settings/settings'
+import { openSettings, setMapView, setStationsOverlay, settings } from '@/settings/settings'
 import PointMenu from '@/pointForecast/components/PointMenu.vue'
 import { pointFromParam, pointParam } from '@/pointForecast/point'
 import { useQueryDialog } from '@/router/useQueryDialog'
@@ -42,6 +42,7 @@ import StationsLegend from '@/stations/components/StationsLegend.vue'
 import StationTooltip from '@/stations/components/StationTooltip.vue'
 import { stationDots } from '@/stations/layer'
 import { useObservations } from '@/stations/observations'
+import type { Station } from '@/stations/types'
 
 // Loaded on first use: the dialogs over the map (and the point forecast's charts) aren't needed to show it.
 const PointForecastDialog = defineAsyncComponent(() => import('@/pointForecast/components/PointForecastDialog.vue'))
@@ -189,6 +190,28 @@ const dots = computed(() =>
 )
 const stationsById = computed(() => new Map(observations.stations.value.map((s) => [s.id, s])))
 const summariesById = computed(() => new Map((observations.latest.value?.stations ?? []).map((s) => [s.id, s])))
+const forecastMap = ref<InstanceType<typeof ForecastMap>>()
+
+/**
+ * From a station's dialog (its coordinates): close it, fly the map to the station and turn the stations on. They're
+ * turned on once the dialog has closed, since closing may step back in history, and turning them on rewrites the URL
+ * (`?obs`), which would bring the dialog's parameter back.
+ */
+function showStationOnMap(station: Station) {
+  const lngLat: LngLat = [station.lon, station.lat]
+  if (forecastMap.value) forecastMap.value.flyTo(lngLat)
+  else setMapView({ center: lngLat, zoom: Math.max(settings.mapView?.zoom ?? 0, 11) }) // the map opens there
+  if (settings.stationsOverlay) {
+    stations.open.value = false
+    return
+  }
+  const stop = watch(stations.value, (selection) => {
+    if (selection !== null) return
+    stop()
+    setStationsOverlay(true)
+  })
+  stations.open.value = false
+}
 const dotKinds = computed(() => new Map((dots.value?.features ?? []).map((f) => [f.properties.id, f.properties.kind])))
 
 // Admins can send the current frame to the annotation page.
@@ -423,6 +446,7 @@ onBeforeUnmount(() => {
         <a href="#" class="alert-link" @click.prevent="showLatest">Show the latest</a>
       </div>
       <ForecastMap
+        ref="forecastMap"
         :map-key="mapKey"
         :layer="isAvalanche ? null : layer"
         :frame-index="index"
@@ -568,6 +592,7 @@ onBeforeUnmount(() => {
       :selection="stationsSelection"
       :center="stationsCenter"
       @select="stations.replace"
+      @show-on-map="showStationOnMap"
     />
     <AboutDialog v-if="aboutMounted" v-model:open="about.open.value" @soundings="aboutToSoundings" />
   </div>

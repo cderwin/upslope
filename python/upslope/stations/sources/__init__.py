@@ -10,7 +10,7 @@ from typing import Protocol
 import httpx
 from attrs import define, field
 
-from upslope.config import AwdbSourceConfig, Network, SnowobsSourceConfig
+from upslope.config import AwdbSourceConfig, Network, SnowobsSourceConfig, StationSourceConfig
 
 # Every upstream request has a timeout. AWDB answers a batch of a hundred stations in about 10 s.
 DEFAULT_TIMEOUT = httpx.Timeout(60.0, connect=10.0)
@@ -67,11 +67,38 @@ class UpstreamValue:
     units: str
 
 
+@define(frozen=True)
+class ListedStation:
+    """A station of another upstream that a network's upstream lists among its own: NWAC's snowobs feed lists the
+    SNOTEL stations NWAC uses.
+
+    Attributes:
+        source: The upstream it belongs to, as a network's config names it, e.g. `AwdbSourceConfig(network="SNTL")`.
+        upstream_id: Its id there, e.g. `1011:WA:SNTL`.
+    """
+
+    source: StationSourceConfig
+    upstream_id: str
+
+
+@define(frozen=True)
+class StationListing:
+    """The stations a network's upstream lists.
+
+    Attributes:
+        stations: The network's own.
+        elsewhere: Other upstreams' stations it lists too.
+    """
+
+    stations: list[UpstreamStation]
+    elsewhere: list[ListedStation] = field(factory=list)
+
+
 class StationSource(Protocol):
     """A network's upstream."""
 
-    async def stations(self) -> list[UpstreamStation]:
-        """The network's stations."""
+    async def stations(self) -> StationListing:
+        """The network's stations, and those of other upstreams it lists."""
         ...
 
     async def observations(
@@ -88,7 +115,7 @@ class UnavailableSource:
     def __init__(self, reason: str) -> None:
         self.reason = reason
 
-    async def stations(self) -> list[UpstreamStation]:
+    async def stations(self) -> StationListing:
         raise RuntimeError(self.reason)
 
     async def observations(

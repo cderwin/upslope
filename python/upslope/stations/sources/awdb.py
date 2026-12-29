@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta, timezone
 import httpx
 
 from upslope.logging import get_logger
-from upslope.stations.sources import UpstreamStation, UpstreamValue
+from upslope.stations.sources import StationListing, UpstreamStation, UpstreamValue
 
 logger = get_logger(__name__)
 
@@ -61,9 +61,9 @@ class AwdbSource:
             raise AwdbError(f"AWDB {path}: HTTP {response.status_code} {response.text[:200]}")
         return response.json()
 
-    async def stations(self) -> list[UpstreamStation]:
+    async def stations(self) -> StationListing:
         data = await self._get("stations", {"stationTriplets": f"*:*:{self._network}", "activeOnly": "true"})
-        return [_station(entry) for entry in data]
+        return StationListing([_station(entry) for entry in data])
 
     async def observations(
         self, stations: Sequence[UpstreamStation], fields: Sequence[str], start: datetime, end: datetime

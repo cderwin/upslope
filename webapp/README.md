@@ -288,12 +288,18 @@ Settings units (`src/stations/display.ts`: snow depth in in or cm, SWE in in or
 mm, the rest as point forecasts show them).
 
 - **`?stations`**: every station's last 24 hours (`/obs/latest?hours=24`) in one
-  sortable table, nearest the map's centre first: temperature now, low and high,
+  sortable table: NWAC's stations and sites first, then the SNOTEL stations NWAC
+  uses (those its snowobs feed lists, `listed_by: ["nwac"]`), then the other
+  SNOTEL stations, nearest the map's centre first within each
+  (`stationPriority` in `src/stations/display.ts`); sorting by a column
+  replaces that order until **Default order** restores it. It shows temperature now, low and high,
   precipitation, the change in snow depth and SWE, NWAC's 24-hour new snow, the
   peak gust with the wind's direction, and how long ago it reported (stale after
   three hours). It filters by name and network; a value opens the station with
   its columns highlighted (`?stations=<id>:<variable>`).
-- **`?stations=<id>`**: the station's headline values, then its hourly table
+- **`?stations=<id>`**: the station's network, elevation and coordinates (a
+  link that closes the dialog, flies the map to the station and turns the
+  stations on), its headline values, then its hourly table
   (`/obs/stations/<id>/timeseries`) over 24 hours, 3 days or 7 days, newest
   first, with like columns grouped (temperature, RH, wind, precipitation, snow,
   SWE…) and, for a site, a column per station. Hours are in the station's time
@@ -324,7 +330,8 @@ first, then again every 5 minutes while either is open and the page is visible
 (the stations loop checks every 15), and when one opens once they're that old.
 
 The station picker (`src/components/StationPicker.vue`, shared with the
-soundings dialog) searches every station and site by name, region and network.
+soundings dialog) searches every station and site by name, region and network,
+and lists them in the overview's default order.
 
 ## Annotation page
 

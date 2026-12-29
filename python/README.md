@@ -601,7 +601,7 @@ stays in the catalog, inactive, as does a sensor that goes quiet.
 
 | Key (private bucket) | Contents |
 | --- | --- |
-| `observations/catalog.json` | Every network's stations: `{stations: [{id, name, lat, lon, elevation_m, sensors: [{id, variable, units, upstream, derived}], network, upstream_id, timezone, region, country, operator, active, last_obs}], updated_at}` |
+| `observations/catalog.json` | Every network's stations: `{stations: [{id, name, lat, lon, elevation_m, sensors: [{id, variable, units, upstream, derived}], network, upstream_id, timezone, region, country, operator, active, last_obs, listed_by}], updated_at}`. `listed_by` names the other networks whose upstream lists the station too: NWAC's snowobs feed lists the SNOTEL stations NWAC uses, so those are `["nwac"]` |
 | `observations/status.json` | The stations loop's health: `{check, finished_at, next_check_at, networks: [{id, state, checked_at, seconds, stations, values, newest_obs, last_success_at, consecutive_failures, error}]}` |
 | `observations/hourly/<network>/<YYYY>/<YYYY-MM-DD>.parquet` | One UTC day of a network's values: rows of `station` (string), `sensor` (string), `time` (int64, Unix seconds on the hour), `value` (float32, in the variable's units), `flag` (string, null when the value looks right), sorted by station, sensor and time; zstd-compressed |
 

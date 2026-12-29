@@ -6,7 +6,7 @@ import StationPicker, { type PickerItem } from '@/components/StationPicker.vue'
 import { formatHeight, formatLatLon } from '@/pointForecast/units'
 import { settings } from '@/settings/settings'
 import { agoSeconds, distanceMi, fetchTimeseries, STALE_SECONDS, timeseriesUrl } from '../api'
-import { compass, DAY_HOURS, firstSensor, formatValue, partialHours, variableUnit } from '../display'
+import { compass, DAY_HOURS, firstSensor, formatValue, partialHours, stationPriority, variableUnit } from '../display'
 import { REFRESH_MS, useObservations } from '../observations'
 import type { Station, Timeseries } from '../types'
 import StationsOverview from './StationsOverview.vue'
@@ -23,7 +23,11 @@ const props = defineProps<{
   /** The map's centre: stations are listed nearest it first. */
   center: { lat: number; lon: number }
 }>()
-const emit = defineEmits<{ select: [selection: string] }>()
+const emit = defineEmits<{
+  select: [selection: string]
+  /** Show a station on the map (its coordinates were clicked). */
+  'show-on-map': [station: Station]
+}>()
 
 const element = ref<HTMLElement | null>(null)
 useBootstrapModal(element, open, () => (open.value = false))
@@ -41,8 +45,9 @@ const unknownStation = computed(() => stations.value.length > 0 && stationId.val
 
 const pickerItems = computed<PickerItem[]>(() =>
   [...stations.value]
-    .map((s) => ({ station: s, distance: distanceMi(props.center, s) }))
-    .sort((a, b) => a.distance - b.distance)
+    .map((s) => ({ station: s, priority: stationPriority(s), distance: distanceMi(props.center, s) }))
+    // NWAC's first, then the SNOTEL stations NWAC uses, then the rest; nearest first in each
+    .sort((a, b) => a.priority - b.priority || a.distance - b.distance)
     .map(({ station: s, distance }) => ({
       id: s.id,
       label: s.name,
@@ -215,8 +220,10 @@ function message(e: unknown): string {
             <div v-if="station" class="meta text-body-secondary tnum">
               {{ station.kind === 'view' ? 'Site' : networkName(station) }}
               <template v-if="station.elevation_m !== null"> · {{ formatHeight(station.elevation_m, system) }}</template>
-              · {{ formatLatLon(station.lat, station.lon) }}
-              <span :class="{ 'text-warning': stale }">· reported {{ agoSeconds(summary?.last_obs ?? station.last_obs) }}</span>
+              ·
+              <a href="#" title="Show on the map" @click.prevent="emit('show-on-map', station)">{{
+                formatLatLon(station.lat, station.lon)
+              }}</a> <span :class="{ 'text-warning': stale }">· reported {{ agoSeconds(summary?.last_obs ?? station.last_obs) }}</span>
             </div>
           </div>
           <StationPicker
