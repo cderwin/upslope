@@ -108,8 +108,9 @@ watch([() => station.value?.id, rangeHours], ([next], [previous]) => {
 // a refresh of the summaries (while open) loads the station's hours again too; the first load leaves them to the
 // watch above, which sees the station appear
 watch(loadedAt, (_, before) => before && open.value && void loadSeries())
-// the overlay may have kept the summaries fresh while the dialog was closed: reopening catches the hours up too
-watch(open, (isOpen) => isOpen && Date.now() - seriesLoadedAt >= REFRESH_MS && void loadSeries())
+// The map's stations overlay may have loaded the stations already (the watch above then never sees the station
+// appear), or kept them fresh while the dialog was closed: opening loads the hours unless they're recent.
+watch(open, (isOpen) => isOpen && Date.now() - seriesLoadedAt >= REFRESH_MS && void loadSeries(), { immediate: true })
 
 const csvUrl = computed(() =>
   station.value && window.value ? timeseriesUrl(station.value.id, window.value.start, window.value.end, 'csv') : null,
