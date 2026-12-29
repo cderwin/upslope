@@ -86,7 +86,10 @@ def test_repo_config_loads() -> None:
     hrdps = {layer.id: layer for layer in loaded.map_layers(loaded.model("hrdps_2.5km"))}
     assert hrdps["cloud-cover"].hours[0] == 1 and hrdps["surface-temp"].hours[0] == 0
     assert loaded.maptypes == {"washington", "pacific-northwest", "western-washington", "pacific-northwest-hr"}
-    assert loaded.default_model == "uwwrf_4km"
+    # the default draws every layer but the image-only ones and 6-hour precipitation (for models with 6-hourly steps)
+    assert loaded.default_model == "rrfs_3km"
+    drawn = {layer.id for layer in loaded.map_layers(loaded.model("rrfs_3km"))}
+    assert {layer.id for layer in loaded.layers} - drawn == {"6-hour-precip", "model-snow", "integrated-cloud", "longwave"}
     assert loaded.domain == loaded.defaults.region  # every gridded model takes the default
     # the map's layer rail: a button per group, and a short label for each of its layers
     assert all(layer.group and layer.short for layer in loaded.layers)
