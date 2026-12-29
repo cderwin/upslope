@@ -152,7 +152,7 @@ layers:
   integrated-cloud: {name: Integrated cloud, short: Integrated, group: Clouds}
   longwave: {name: Outgoing longwave radiation, short: Longwave, group: Clouds}
 
-default_model: uwwrf_4km
+default_model: rrfs_3km
 
 models:
   - id: uwwrf_4km
