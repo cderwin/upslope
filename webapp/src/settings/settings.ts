@@ -37,6 +37,8 @@ interface Settings {
   satellite: boolean
   /** The layer last shown from each of the layer rail's groups (by group name), so a group's button goes back to it. */
   groupLayers: Record<string, string>
+  /** Weather stations are drawn over the map, as dots. */
+  stationsOverlay: boolean
 }
 
 function clampInterval(ms: number): number {
@@ -54,6 +56,7 @@ function readStored(): Settings {
     mapView: null,
     satellite: true,
     groupLayers: {},
+    stationsOverlay: false,
   }
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>
@@ -63,6 +66,7 @@ function readStored(): Settings {
     if (typeof stored.controlsCollapsed === 'boolean') settings.controlsCollapsed = stored.controlsCollapsed
     if (stored.units === 'imperial' || stored.units === 'metric') settings.units = stored.units
     if (typeof stored.satellite === 'boolean') settings.satellite = stored.satellite
+    if (typeof stored.stationsOverlay === 'boolean') settings.stationsOverlay = stored.stationsOverlay
     if (stored.groupLayers && typeof stored.groupLayers === 'object') {
       for (const [group, layer] of Object.entries(stored.groupLayers)) {
         if (typeof layer === 'string') settings.groupLayers[group] = layer
@@ -123,6 +127,10 @@ export function setMapView(view: MapView): void {
 
 export function setSatellite(enabled: boolean): void {
   state.satellite = enabled
+}
+
+export function setStationsOverlay(enabled: boolean): void {
+  state.stationsOverlay = enabled
 }
 
 export function setGroupLayer(group: string, layer: string): void {

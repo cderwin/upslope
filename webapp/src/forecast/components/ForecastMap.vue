@@ -10,6 +10,7 @@ import { formatValue } from '@/forecast/frameValues'
 import { prefetch, registerProtocol, TILE_SIZE, tilesInView, tileTemplate, valueAt } from '@/forecast/tiles'
 import type { ForecastLayer, LngLat } from '@/forecast/types'
 import { setMapView, setSatellite, settings } from '@/settings/settings'
+import { addStationLayers, showStations, stationAt, type StationDots } from '@/stations/layer'
 import { token } from '@/theme/charts'
 
 const props = defineProps<{
@@ -27,11 +28,20 @@ const props = defineProps<{
   pin?: LngLat | null
   /** The avalanche layer's zones, shown instead of a forecast layer; null (or absent) hides them. */
   avalanche?: AvalancheForecast | null
+  /** The stations overlay's dots, over whichever layer is shown; null (or absent) hides them. */
+  stations?: StationDots | null
+}>()
+
+const emit = defineEmits<{
+  /** A station's dot was clicked (or tapped). */
+  station: [id: string]
 }>()
 
 defineSlots<{
   /** The menu for a clicked point, with the avalanche zone there (on the avalanche layer); `close` closes it. */
   'point-menu'(props: { lngLat: LngLat; value: string | null; zone: AvalancheZone | null; close: () => void }): unknown
+  /** What the tooltip shows for the station whose dot the pointer is over. */
+  'station-tooltip'(props: { id: string }): unknown
 }>()
 
 // Frames kept as map layers: the one shown and the next few, so playback flips between layers that have drawn
@@ -212,6 +222,9 @@ function addForecastLayer() {
   addAvalancheLayers(map, labelsStartId())
   showAvalanche(map, props.avalanche ?? null)
   setAvalancheOpacity(map, props.opacity)
+  // Over everything, the labels too
+  addStationLayers(map)
+  showStations(map, props.stations ?? null)
   live.clear()
   syncFrames()
   prefetchPending = true
@@ -221,7 +234,8 @@ function addForecastLayer() {
 
 /** Where the cursor is, in map and screen coordinates. */
 let pointer: { lngLat: LngLat; x: number; y: number } | null = null
-const hover = ref<{ x: number; y: number; text: string } | null>(null)
+/** The tooltip: the station under the pointer (its dot), else the forecast's value or avalanche zone there. */
+const hover = ref<{ x: number; y: number; text: string; station?: string } | null>(null)
 let hoverRequest = 0
 
 /** The current frame's value at a point, e.g. `Temperature: 28 °F`; null for layers without values or outside the
@@ -245,6 +259,11 @@ async function updateHover() {
     hover.value = null
     return
   }
+  const station = map ? stationAt(map, at) : null
+  if (station) {
+    hover.value = { x: at.x, y: at.y, text: '', station }
+    return
+  }
   // On the avalanche layer, the zone under the pointer and its rating, e.g. `Tetons: 2 – Moderate`.
   const zone = map ? zoneAt(map, [at.x, at.y], props.avalanche ?? null) : null
   if (zone) {
@@ -263,8 +282,11 @@ async function updateHover() {
 
 function onPointer(event: maplibregl.MapMouseEvent) {
   pointer = { lngLat: [event.lngLat.lng, event.lngLat.lat], x: event.point.x, y: event.point.y }
-  // An avalanche zone is something to click: its forecast opens in the point's menu.
-  if (map) map.getCanvas().style.cursor = zoneAt(map, event.point, props.avalanche ?? null) ? 'pointer' : ''
+  // A station opens its observations; an avalanche zone's forecast opens in the point's menu.
+  if (map) {
+    const clickable = stationAt(map, event.point) || zoneAt(map, event.point, props.avalanche ?? null)
+    map.getCanvas().style.cursor = clickable ? 'pointer' : ''
+  }
   void updateHover()
 }
 
@@ -276,11 +298,19 @@ const menu = ref<{ lngLat: LngLat; x: number; y: number; value: string | null; z
 const menuElement = ref<HTMLElement | null>(null)
 let menuRequest = 0
 
-/** A click opens the point's menu, or closes an open one (a click elsewhere). On touch screens, which have no hover,
+/** A click on a station's dot opens its observations (on touch screens too: a tap goes straight there). Elsewhere a
+ * click opens the point's menu, or closes an open one (a click elsewhere). On touch screens, which have no hover,
  * the menu also shows the value a tap used to. */
 function onClick(event: maplibregl.MapMouseEvent) {
   if (menu.value) {
     closeMenu()
+    return
+  }
+  const station = map ? stationAt(map, event.point) : null
+  if (station) {
+    hoverRequest++
+    hover.value = null
+    emit('station', station)
     return
   }
   const lngLat: LngLat = [event.lngLat.lng, event.lngLat.lat]
@@ -327,6 +357,20 @@ const menuStyle = computed(() => {
     top: `${at.y}px`,
     transform: `translate(${x}, ${below ? '14px' : 'calc(-100% - 14px)'})`,
   }
+})
+
+/** Room a station's tooltip needs above and beside the pointer before it flips to the other side. */
+const STATION_TOOLTIP_HEIGHT = 170
+const STATION_TOOLTIP_WIDTH = 280
+
+/** Above and to the right of the pointer, like the value's, but below or to the left near the top or right edge. */
+const stationTooltipStyle = computed(() => {
+  const at = hover.value
+  const canvas = container.value
+  if (!at || !canvas) return {}
+  const x = at.x > canvas.clientWidth - STATION_TOOLTIP_WIDTH ? 'calc(-100% - 12px)' : '12px'
+  const y = at.y < STATION_TOOLTIP_HEIGHT ? '12px' : 'calc(-100% - 8px)'
+  return { left: `${at.x}px`, top: `${at.y}px`, transform: `translate(${x}, ${y})` }
 })
 
 function onKeydown(event: KeyboardEvent) {
@@ -471,6 +515,16 @@ watch(
 watch(() => settings.satellite, showBasemap)
 
 watch(
+  () => props.stations,
+  (dots) => {
+    if (!map) return
+    showStations(map, dots ?? null)
+    if (!dots) map.getCanvas().style.cursor = ''
+    void updateHover()
+  },
+)
+
+watch(
   () => props.avalanche,
   (forecast) => {
     if (!map) return
@@ -493,8 +547,11 @@ const basemapControl: maplibregl.IControl = {
 <template>
   <div class="forecast-map">
     <div ref="container" class="forecast-map-canvas"></div>
+    <div v-if="hover?.station" class="station-tooltip" role="status" :style="stationTooltipStyle">
+      <slot name="station-tooltip" :id="hover.station"></slot>
+    </div>
     <div
-      v-if="hover"
+      v-else-if="hover"
       class="value-tooltip badge text-bg-dark shadow-sm"
       role="status"
       :style="{ left: `${hover.x}px`, top: `${hover.y}px` }"
@@ -534,6 +591,13 @@ const basemapControl: maplibregl.IControl = {
   pointer-events: none;
   font-weight: 500;
   white-space: nowrap;
+}
+
+/* Its content (a card) comes from the slot; the pointer passes through it to the map. */
+.station-tooltip {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
 }
 
 /* Bootstrap's .dropdown-menu, placed at the clicked point rather than under a toggle. */
