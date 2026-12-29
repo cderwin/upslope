@@ -19,7 +19,7 @@ npm run typecheck
 | `/`                               | `home`             | Redirects to `/map`                           |
 | `/annotation`                     | `annotation`       | Georegistration tool, first image selected    |
 | `/annotation/:maptype/:image`     | `annotation-image` | Same tool, deep-linked to one image           |
-| `/map/:layer?`                    | `map`              | Forecast map, at a layer (a variable, e.g. `/map/snowfall-24h?model=hrrr_3km&hour=6&opacity=0.7&run=`, or `/map/avalanche`); bare `/map` opens on the default; `?point=lat,lon` opens that point's forecast |
+| `/map/:layer?`                    | `map`              | Forecast map, at a layer (a variable, e.g. `/map/snowfall-24h?model=hrrr_3km&hour=6&opacity=0.7&run=`, or `/map/avalanche`); bare `/map` opens on the default; `?point=lat,lon` opens that point's forecast; `?obs` draws weather stations over it |
 | `/soundings/:station?`            | `soundings`        | Redirects to `/map?soundings=<station>`        |
 | `/about`                          | `about`            | Redirects to `/map?about`                      |
 | anything else                     | `not-found`        | 404                                           |
@@ -305,8 +305,23 @@ A 24-hour precipitation total missing some hours (in the table, the overview or
 the headline) is still shown, marked with an asterisk; hovering says how many
 of the 24 hours it has.
 
-While the dialog is open it loads everything again every 5 minutes (the
-stations loop checks every 15), and on reopening once what it has is that old.
+### Stations on the map
+
+A toggle below the layer rail (or the **S** key) draws a dot per weather station
+over whichever layer is shown, the avalanche layer too (`src/stations/layer.ts`).
+It's kept with the settings and mirrored into the URL as `?obs`, so a link with
+it turns it on. Dots are colored by network (NWAC, SNOTEL; `markerKind` is the
+one place to color them by something else, such as what a station measures) and
+are hollow once a station hasn't reported for three hours. A site is one dot in
+place of its stations', and inactive stations aren't drawn. Hovering a dot shows
+a tile with the station's name, network, elevation, last report and its
+overview's 24-hour headline values; clicking (or tapping, on touch) opens it in
+the dialog (`?stations=<id>`). The legend lists the colors under the layer's.
+
+The dialog and the overlay share what they load (`src/stations/observations.ts`):
+the catalog and every station's 24-hour summary are loaded once whichever opens
+first, then again every 5 minutes while either is open and the page is visible
+(the stations loop checks every 15), and when one opens once they're that old.
 
 The station picker (`src/components/StationPicker.vue`, shared with the
 soundings dialog) searches every station and site by name, region and network.
@@ -350,8 +365,11 @@ src/admin/
 src/stations/
   types.ts                     /obs responses
   api.ts                       Observations API requests
-  display.ts                   Display units, the hourly table's column groups and derived values
-  components/                  StationsDialog, StationsOverview (every station), StationTable (one station's hours)
+  observations.ts              The catalog and summaries, shared by the dialog and the map, kept fresh while shown
+  display.ts                   Display units, the headlines, the hourly table's column groups and derived values
+  layer.ts                     The stations' dots on the map (MapLibre circles) and the station under a point
+  components/                  StationsDialog, StationsOverview (every station), StationTable (one station's hours),
+                               StationTooltip (a dot's hover tile), StationsLegend
 src/soundings/
   api.ts                       IEM stations and soundings, unit conversion
   skewt.ts                     Typed wrapper over skewt-plus

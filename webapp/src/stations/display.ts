@@ -211,3 +211,52 @@ export function columnValues(column: Column, series: Timeseries): Cell[] {
 export function firstSensor(station: Station, variable: string): Sensor | null {
   return station.sensors.find((sensor) => sensor.variable === variable) ?? null
 }
+
+/** A headline value of a station's last 24 hours: which variable it reads, and what of its summary. */
+export interface Headline {
+  key: string
+  label: string
+  title: string
+  variable: string
+  read: (summary: SensorSummary) => number | undefined
+  /** A change, shown signed. */
+  signed?: boolean
+  /** A total, marked when hours are missing. */
+  sum?: boolean
+}
+
+/** The headlines, as the stations overview's columns and the map's station tooltip show them. */
+export const HEADLINES: Headline[] = [
+  { key: 'temp', label: 'Temp', title: 'Latest air temperature', variable: 'air_temperature', read: (s) => s.latest },
+  { key: 'low', label: 'Low', title: '24-hour low', variable: 'air_temperature', read: (s) => s.min },
+  { key: 'high', label: 'High', title: '24-hour high', variable: 'air_temperature', read: (s) => s.max },
+  { key: 'precip', label: 'Precip', title: '24-hour precipitation', variable: 'precipitation', read: (s) => s.total, sum: true },
+  { key: 'depth', label: 'Snow Δ', title: 'Snow depth change over 24 hours', variable: 'snow_depth', read: (s) => s.change, signed: true },
+  { key: 'new', label: 'New snow', title: "24-hour snowfall, as the station reports it (NWAC's)", variable: 'new_snow_24h', read: (s) => s.latest },
+  { key: 'swe', label: 'SWE Δ', title: 'Snow water equivalent change over 24 hours', variable: 'snow_water_equivalent', read: (s) => s.change, signed: true },
+  { key: 'gust', label: 'Gust', title: '24-hour peak gust', variable: 'wind_gust', read: (s) => s.max },
+]
+
+/**
+ * A station's headline value.
+ *
+ * Args:
+ *   station: The station (or view).
+ *   summary: Its summary, by sensor.
+ *   headline: Which headline.
+ *
+ * Returns:
+ *   The station's sensor for it (null if it has none), the value (null if it has none), and for a total missing
+ *   hours, how many it has.
+ */
+export function readHeadline(
+  station: Station,
+  summary: Record<string, SensorSummary>,
+  headline: Headline,
+): { sensor: Sensor | null; value: number | null; partial?: number } {
+  const sensor = firstSensor(station, headline.variable)
+  if (!sensor) return { sensor, value: null }
+  const value = headline.read(summary[sensor.id] ?? {}) ?? null
+  const partial = headline.sum ? partialHours(summary[sensor.id]) : undefined
+  return partial === undefined ? { sensor, value } : { sensor, value, partial }
+}

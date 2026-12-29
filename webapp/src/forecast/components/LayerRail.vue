@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Cloud, CloudRain, Layers, Snowflake, Thermometer, Wind } from '@lucide/vue'
+import { Cloud, CloudRain, Layers, RadioTower, Snowflake, Thermometer, Wind } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import AvalancheIcon from '@/components/AvalancheIcon.vue'
 import MapButton from '@/components/MapButton.vue'
@@ -10,15 +10,18 @@ import { setGroupLayer, settings } from '@/settings/settings'
  * The map's layers as a column of round buttons down its left edge, one per group (the config's `group`). The
  * group being shown is filled, with its layer's short label beside it. Hovering (or focusing) a group's button
  * opens a tray of its layers beside it; on touch, where there's no hover, tapping the shown group's button
- * opens it. A group's button goes back to the layer last shown from it.
+ * opens it. A group's button goes back to the layer last shown from it. Below the groups, apart from them, a toggle
+ * draws weather stations over whichever layer is shown.
  */
 const props = defineProps<{
   groups: VariableGroup[]
   /** The layer (variable) shown. */
   selected: string
+  /** Weather stations are shown. */
+  stations: boolean
 }>()
 
-const emit = defineEmits<{ select: [id: string] }>()
+const emit = defineEmits<{ select: [id: string]; stations: [shown: boolean] }>()
 
 /** By the config's group names; a group the webapp doesn't know gets a generic icon. */
 const ICONS: Record<string, Component> = {
@@ -188,6 +191,16 @@ onBeforeUnmount(() => {
         </button>
       </TransitionGroup>
     </div>
+    <!-- An overlay rather than a layer: it goes over any of them -->
+    <div class="rail-item overlay-item">
+      <MapButton
+        :label="stations ? 'Hide weather stations (S)' : 'Show weather stations (S)'"
+        :active="stations"
+        @click="emit('stations', !stations)"
+      >
+        <RadioTower aria-hidden="true" />
+      </MapButton>
+    </div>
   </nav>
 </template>
 
@@ -210,6 +223,11 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   pointer-events: auto;
+}
+
+/* Set apart from the layer groups: it's drawn over them, not instead of them. */
+.overlay-item {
+  margin-top: 12px;
 }
 
 /* Beside the button; its left padding bridges the gap, so the pointer can cross to it without closing it. */

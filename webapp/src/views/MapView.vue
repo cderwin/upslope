@@ -34,10 +34,14 @@ import type { ForecastLayer, ForecastStatus, LngLat, RunRef } from '@/forecast/t
 import { usePlayback } from '@/forecast/usePlayback'
 import { adminToken } from '@/admin/token'
 import { useAnnotationStore } from '@/annotation/store'
-import { openSettings, settings } from '@/settings/settings'
+import { openSettings, setStationsOverlay, settings } from '@/settings/settings'
 import PointMenu from '@/pointForecast/components/PointMenu.vue'
 import { pointFromParam, pointParam } from '@/pointForecast/point'
 import { useQueryDialog } from '@/router/useQueryDialog'
+import StationsLegend from '@/stations/components/StationsLegend.vue'
+import StationTooltip from '@/stations/components/StationTooltip.vue'
+import { stationDots } from '@/stations/layer'
+import { useObservations } from '@/stations/observations'
 
 // Loaded on first use: the dialogs over the map (and the point forecast's charts) aren't needed to show it.
 const PointForecastDialog = defineAsyncComponent(() => import('@/pointForecast/components/PointForecastDialog.vue'))
@@ -165,6 +169,27 @@ const avalancheShown = computed(() => (isAvalanche.value ? avalanche.forecast.va
 const avalancheControls = computed(() =>
   isAvalanche.value ? { updated: avalanche.forecast.value?.fetched ?? null } : null,
 )
+
+// Weather stations over the map, whichever layer is shown: a viewer setting, mirrored into the URL (`?obs`) so a link
+// shows them too. A link with it turns them on.
+if ('obs' in route.query) setStationsOverlay(true)
+watch(
+  () => settings.stationsOverlay,
+  (shown) => {
+    if (shown === 'obs' in route.query) return
+    void router.replace({ query: { ...route.query, obs: shown ? null : undefined } })
+  },
+  { immediate: true },
+)
+const observations = useObservations(computed(() => settings.stationsOverlay))
+const dots = computed(() =>
+  settings.stationsOverlay && observations.stations.value.length
+    ? stationDots(observations.stations.value, observations.latest.value)
+    : null,
+)
+const stationsById = computed(() => new Map(observations.stations.value.map((s) => [s.id, s])))
+const summariesById = computed(() => new Map((observations.latest.value?.stations ?? []).map((s) => [s.id, s])))
+const dotKinds = computed(() => new Map((dots.value?.features ?? []).map((f) => [f.properties.id, f.properties.kind])))
 
 // Admins can send the current frame to the annotation page.
 const annotations = useAnnotationStore()
@@ -344,6 +369,7 @@ function onKeydown(event: KeyboardEvent) {
   else if (event.key === 'ArrowRight') step(1)
   else if (event.key === '[') stepOpacity(-1)
   else if (event.key === ']') stepOpacity(1)
+  else if (event.key === 's' && !event.altKey && !event.ctrlKey && !event.metaKey) setStationsOverlay(!settings.stationsOverlay)
   else if (/^[1-9]$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
     rail.value?.activate(Number(event.key) - 1) // a layer group; again, its next layer
   } else return
@@ -404,6 +430,8 @@ onBeforeUnmount(() => {
         :terrain="terrain"
         :pin="forecastPoint"
         :avalanche="avalancheShown"
+        :stations="dots"
+        @station="(id) => stations.show(id)"
       >
         <template #point-menu="{ lngLat, value, zone, close }">
           <PointMenu
@@ -414,12 +442,39 @@ onBeforeUnmount(() => {
             @forecast="(at) => (close(), openPointForecast(at))"
           />
         </template>
+        <template #station-tooltip="{ id }">
+          <StationTooltip
+            v-if="stationsById.get(id)"
+            :station="stationsById.get(id)!"
+            :summary="summariesById.get(id) ?? null"
+            :generated-at="observations.latest.value?.generated_at ?? null"
+            :networks="observations.variables.value?.networks ?? []"
+            :kind="dotKinds.get(id) ?? 'other'"
+          />
+        </template>
       </ForecastMap>
       <MapLegend v-if="isAvalanche" name="Avalanche danger" :legend="null" :attribution="null">
         <AvalancheLegend :loading="avalanche.loading.value" :error="avalanche.error.value" />
+        <StationsLegend
+          v-if="settings.stationsOverlay"
+          class="stations-legend"
+          :loading="observations.loading.value && !dots"
+          :error="observations.error.value"
+        />
       </MapLegend>
-      <MapLegend v-else :name="layer.name" :legend="layer.legend" :attribution="layer.attribution" />
-      <LayerRail ref="rail" :groups="variableOptions" :selected="railSelected" @select="selectVariable" />
+      <MapLegend v-else :name="layer.name" :legend="layer.legend" :attribution="layer.attribution">
+        <template v-if="settings.stationsOverlay" #default>
+          <StationsLegend :loading="observations.loading.value && !dots" :error="observations.error.value" />
+        </template>
+      </MapLegend>
+      <LayerRail
+        ref="rail"
+        :groups="variableOptions"
+        :selected="railSelected"
+        :stations="settings.stationsOverlay"
+        @select="selectVariable"
+        @stations="setStationsOverlay"
+      />
       <MapControls
         v-model:index="index"
         :avalanche="avalancheControls"
@@ -549,6 +604,13 @@ onBeforeUnmount(() => {
   z-index: 2;
   display: flex;
   gap: 8px;
+}
+
+/* Under the avalanche scale, set apart like MapLegend's extra legends. */
+.stations-legend {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: var(--bs-border-width) solid var(--bs-border-color-translucent);
 }
 
 /* The forecast status: on the menu button (summing it up) and beside its entry in the menu. */

@@ -5,18 +5,10 @@ import { useBootstrapModal } from '@/annotation/useBootstrapModal'
 import StationPicker, { type PickerItem } from '@/components/StationPicker.vue'
 import { formatHeight, formatLatLon } from '@/pointForecast/units'
 import { settings } from '@/settings/settings'
-import {
-  agoSeconds,
-  distanceMi,
-  fetchLatest,
-  fetchStations,
-  fetchTimeseries,
-  fetchVariables,
-  STALE_SECONDS,
-  timeseriesUrl,
-} from '../api'
+import { agoSeconds, distanceMi, fetchTimeseries, STALE_SECONDS, timeseriesUrl } from '../api'
 import { compass, DAY_HOURS, firstSensor, formatValue, partialHours, variableUnit } from '../display'
-import type { Latest, Station, Timeseries, Variables } from '../types'
+import { REFRESH_MS, useObservations } from '../observations'
+import type { Station, Timeseries } from '../types'
 import StationsOverview from './StationsOverview.vue'
 import StationTable from './StationTable.vue'
 
@@ -40,41 +32,9 @@ const system = computed(() => settings.units)
 const stationId = computed(() => props.selection.split(':')[0] || null)
 const highlight = computed(() => props.selection.split(':')[1] || null)
 
-// --- the catalog and every station's summary: loaded on opening, and again every REFRESH_MS while open (the stations
-// loop checks every 15 minutes) or on reopening once they're that old
+// --- the catalog and every station's summary, shared with the map's stations overlay and kept fresh while open
 
-const variables = ref<Variables | null>(null)
-const stations = ref<Station[]>([])
-const latest = ref<Latest | null>(null)
-const loadError = ref('')
-let loadRequest: AbortController | null = null
-
-const REFRESH_MS = 5 * 60_000
-/** When the catalog and summaries were last loaded (ms), or 0. */
-let loadedAt = 0
-
-async function load() {
-  loadRequest?.abort()
-  const request = (loadRequest = new AbortController())
-  loadError.value = ''
-  try {
-    const [v, s, l] = await Promise.all([
-      fetchVariables(request.signal),
-      fetchStations(request.signal),
-      fetchLatest(24, request.signal),
-    ])
-    variables.value = v
-    stations.value = s
-    latest.value = l
-    loadedAt = Date.now()
-  } catch (e) {
-    if (request.signal.aborted) return
-    // a failed refresh keeps showing what was loaded; it's tried again at the next one
-    if (latest.value) console.warn('could not refresh the weather stations', e)
-    else loadError.value = message(e)
-  }
-}
-
+const { variables, stations, latest, error: loadError, loadedAt, load } = useObservations(open)
 
 const station = computed(() => stations.value.find((s) => s.id === stationId.value) ?? null)
 const unknownStation = computed(() => stations.value.length > 0 && stationId.value !== null && !station.value)
@@ -112,6 +72,8 @@ const seriesLoading = ref(false)
 const seriesError = ref('')
 const window = ref<{ start: number; end: number } | null>(null)
 let seriesRequest: AbortController | null = null
+/** When the hours shown were loaded (ms), or 0. */
+let seriesLoadedAt = 0
 
 async function loadSeries() {
   const current = station.value
@@ -126,7 +88,10 @@ async function loadSeries() {
   seriesError.value = ''
   try {
     const loaded = await fetchTimeseries(current.id, start, end, request.signal)
-    if (seriesRequest === request) series.value = loaded
+    if (seriesRequest === request) {
+      series.value = loaded
+      seriesLoadedAt = Date.now()
+    }
   } catch (e) {
     if (!request.signal.aborted) seriesError.value = message(e)
   } finally {
@@ -134,30 +99,18 @@ async function loadSeries() {
   }
 }
 
-// by id: a refresh replaces the station objects, and reloads the series itself
+// by id: a refresh replaces the station objects, and reloads the series itself (below)
 watch([() => station.value?.id, rangeHours], ([next], [previous]) => {
   if (next !== previous) series.value = null
   void loadSeries()
 })
 
-/** Load everything shown again: the summaries and, on a station, its hours. */
-function refresh() {
-  void load()
-  void loadSeries()
-}
-
-let timer: ReturnType<typeof setInterval> | null = null
-watch(
-  open,
-  (isOpen) => {
-    if (timer !== null) clearInterval(timer)
-    timer = null
-    if (!isOpen) return
-    if (Date.now() - loadedAt >= REFRESH_MS) refresh()
-    timer = setInterval(refresh, REFRESH_MS)
-  },
-  { immediate: true },
-)
+// a refresh of the summaries (while open) loads the station's hours again too; the first load leaves them to the
+// watch above, which sees the station appear
+watch(loadedAt, (_, before) => before && open.value && void loadSeries())
+// The map's stations overlay may have loaded the stations already (the watch above then never sees the station
+// appear), or kept them fresh while the dialog was closed: opening loads the hours unless they're recent.
+watch(open, (isOpen) => isOpen && Date.now() - seriesLoadedAt >= REFRESH_MS && void loadSeries(), { immediate: true })
 
 const csvUrl = computed(() =>
   station.value && window.value ? timeseriesUrl(station.value.id, window.value.start, window.value.end, 'csv') : null,
@@ -232,8 +185,6 @@ function openStation(id: string, variable: string | null) {
 }
 
 onBeforeUnmount(() => {
-  if (timer !== null) clearInterval(timer)
-  loadRequest?.abort()
   seriesRequest?.abort()
 })
 

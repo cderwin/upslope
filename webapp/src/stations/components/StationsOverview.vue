@@ -4,8 +4,8 @@ import { computed, ref, watch } from 'vue'
 import { formatHeight } from '@/pointForecast/units'
 import { settings } from '@/settings/settings'
 import { agoSeconds, distanceMi, STALE_SECONDS } from '../api'
-import { compass, DAY_HOURS, firstSensor, formatValue, partialHours, variableUnit } from '../display'
-import type { Latest, Network, SensorSummary, Station } from '../types'
+import { compass, DAY_HOURS, firstSensor, formatValue, HEADLINES, readHeadline, variableUnit, type Headline } from '../display'
+import type { Latest, Network, Station } from '../types'
 
 /**
  * Every station's last 24 hours at a glance: one sortable row each, nearest the map's centre first. A value opens
@@ -20,30 +20,6 @@ const props = defineProps<{
 const emit = defineEmits<{ open: [station: string, variable: string | null] }>()
 
 const system = computed(() => settings.units)
-
-/** A headline: which variable it reads, and what of its summary. */
-interface Headline {
-  key: string
-  label: string
-  title: string
-  variable: string
-  read: (summary: SensorSummary) => number | undefined
-  /** A change, shown signed. */
-  signed?: boolean
-  /** A total, marked when hours are missing. */
-  sum?: boolean
-}
-
-const HEADLINES: Headline[] = [
-  { key: 'temp', label: 'Temp', title: 'Latest air temperature', variable: 'air_temperature', read: (s) => s.latest },
-  { key: 'low', label: 'Low', title: '24-hour low', variable: 'air_temperature', read: (s) => s.min },
-  { key: 'high', label: 'High', title: '24-hour high', variable: 'air_temperature', read: (s) => s.max },
-  { key: 'precip', label: 'Precip', title: '24-hour precipitation', variable: 'precipitation', read: (s) => s.total, sum: true },
-  { key: 'depth', label: 'Snow Δ', title: 'Snow depth change over 24 hours', variable: 'snow_depth', read: (s) => s.change, signed: true },
-  { key: 'new', label: 'New snow', title: "24-hour snowfall, as the station reports it (NWAC's)", variable: 'new_snow_24h', read: (s) => s.latest },
-  { key: 'swe', label: 'SWE Δ', title: 'Snow water equivalent change over 24 hours', variable: 'snow_water_equivalent', read: (s) => s.change, signed: true },
-  { key: 'gust', label: 'Gust', title: '24-hour peak gust', variable: 'wind_gust', read: (s) => s.max },
-]
 
 interface Row {
   station: Station
@@ -65,10 +41,9 @@ const rows = computed<Row[]>(() =>
     const values: Record<string, number | null> = {}
     const partial: Record<string, number> = {}
     for (const headline of HEADLINES) {
-      const sensor = firstSensor(station, headline.variable)
-      values[headline.key] = sensor ? (headline.read(summary[sensor.id] ?? {}) ?? null) : null
-      const hours = sensor && headline.sum ? partialHours(summary[sensor.id]) : undefined
-      if (hours !== undefined) partial[headline.key] = hours
+      const read = readHeadline(station, summary, headline)
+      values[headline.key] = read.value
+      if (read.partial !== undefined) partial[headline.key] = read.partial
     }
     const direction = firstSensor(station, 'wind_direction')
     const lastObs = summaries.value.get(station.id)?.last_obs ?? station.last_obs

@@ -26,6 +26,11 @@
   --up-avy-none: oklch(0.845 0 0);
   --up-avy-none-line: oklch(0.519 0.261 263.9);
   --up-avy-line: oklch(0 0 0);
+  /* Weather station dots on the map, by network (and their swatches in the legend and tooltip), outlined in
+     --up-overlay-ink; a network without its own color is --up-station-other. */
+  --up-station-nwac: oklch(0.55 0.2 262);
+  --up-station-snotel: oklch(0.62 0.16 155);
+  --up-station-other: oklch(0.55 0 0);
 
   /* The brand mark (in About), which is navy in both themes (public/favicon.svg holds these as hex). */
   --up-mark-bg: oklch(0.2 0.055 266);
