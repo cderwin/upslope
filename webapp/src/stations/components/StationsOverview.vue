@@ -4,12 +4,23 @@ import { computed, ref, watch } from 'vue'
 import { formatHeight } from '@/pointForecast/units'
 import { settings } from '@/settings/settings'
 import { agoSeconds, distanceMi, STALE_SECONDS } from '../api'
-import { compass, DAY_HOURS, firstSensor, formatValue, HEADLINES, readHeadline, variableUnit, type Headline } from '../display'
+import {
+  compass,
+  DAY_HOURS,
+  firstSensor,
+  formatValue,
+  HEADLINES,
+  readHeadline,
+  stationPriority,
+  variableUnit,
+  type Headline,
+} from '../display'
 import type { Latest, Network, Station } from '../types'
 
 /**
- * Every station's last 24 hours at a glance: one sortable row each, nearest the map's centre first. A value opens
- * that station's table with its column highlighted.
+ * Every station's last 24 hours at a glance: one sortable row each, NWAC's first, then the SNOTEL stations NWAC uses,
+ * then the rest, nearest the map's centre first within each (`stationPriority`). A value opens that station's table
+ * with its column highlighted.
  */
 const props = defineProps<{
   stations: Station[]
@@ -87,8 +98,9 @@ const filtered = computed(() => {
 
 // --- sorting
 
-type SortKey = 'name' | 'distance' | 'elevation' | 'report' | string
-const sortKey = ref<SortKey>('distance')
+/** `priority`, the default, has no column: `stationPriority`, then distance. */
+type SortKey = 'priority' | 'name' | 'distance' | 'elevation' | 'report' | string
+const sortKey = ref<SortKey>('priority')
 const descending = ref(false)
 
 function sortBy(key: SortKey) {
@@ -100,8 +112,15 @@ function sortBy(key: SortKey) {
   }
 }
 
+function resetSort() {
+  sortKey.value = 'priority'
+  descending.value = false
+}
+
 function sortValue(row: Row): number | string | null {
   switch (sortKey.value) {
+    case 'priority':
+      return stationPriority(row.station) // ties go nearest first, below
     case 'name':
       return row.station.name.toLowerCase()
     case 'distance':
@@ -183,7 +202,16 @@ function ariaSort(key: SortKey): 'ascending' | 'descending' | 'none' {
           {{ group.name }}
         </button>
       </div>
-      <span class="small text-body-secondary ms-auto tnum">
+      <button
+        v-if="sortKey !== 'priority'"
+        type="button"
+        class="btn btn-link btn-sm p-0 ms-auto"
+        title="NWAC's stations first, then the SNOTEL stations NWAC uses, then the rest; nearest first in each"
+        @click="resetSort"
+      >
+        Default order
+      </button>
+      <span class="small text-body-secondary tnum" :class="{ 'ms-auto': sortKey === 'priority' }">
         {{ filtered.length.toLocaleString() }} stations · last 24 hours
       </span>
     </div>

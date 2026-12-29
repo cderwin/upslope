@@ -260,3 +260,13 @@ export function readHeadline(
   const partial = headline.sum ? partialHours(summary[sensor.id]) : undefined
   return partial === undefined ? { sensor, value } : { sensor, value, partial }
 }
+
+/**
+ * Where a station comes in listings, lowest first: NWAC's stations and sites, then the SNOTEL stations NWAC uses
+ * (those its feed lists), then the rest. Listings put the nearest first within each.
+ */
+export function stationPriority(station: Station): number {
+  if (station.kind === 'view' || station.network === 'nwac') return 0
+  if (station.listed_by.includes('nwac')) return 1
+  return 2
+}
